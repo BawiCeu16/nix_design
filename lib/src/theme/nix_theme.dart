@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'nix_theme_data.dart';
 
 /// An inherited widget that overrides [NixThemeData] for a subtree of widgets.
@@ -13,24 +14,14 @@ import 'nix_theme_data.dart';
 /// )
 /// ```
 class NixTheme extends InheritedWidget {
-  const NixTheme({
-    super.key,
-    required this.data,
-    required super.child,
-  });
+  const NixTheme({super.key, required this.data, required super.child});
 
   /// The [NixThemeData] provided to descendants.
   final NixThemeData data;
 
   /// Retrieves the nearest [NixThemeData] from [context], falling back to
   /// [ThemeData.extensions] or Flutter's native [Theme.of].
-  static NixThemeData of(BuildContext context) {
-    final inherited = context.dependOnInheritedWidgetOfExactType<NixTheme>();
-    if (inherited != null) {
-      return inherited.data.resolveWithTheme(Theme.of(context));
-    }
-    return NixThemeData.of(context);
-  }
+  static NixThemeData of(BuildContext context) => NixThemeData.of(context);
 
   @override
   bool updateShouldNotify(NixTheme oldWidget) => data != oldWidget.data;

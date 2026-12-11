@@ -25,10 +25,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final container = tester.widget<AnimatedContainer>(
+      final container = tester.widget<NixMotionContainer>(
         find.descendant(
           of: find.byType(NixSwitchTile),
-          matching: find.byType(AnimatedContainer),
+          matching: find.byType(NixMotionContainer),
         ).first,
       );
       final decoration = container.decoration as BoxDecoration;
@@ -66,10 +66,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // First item
-      final container0 = tester.widget<AnimatedContainer>(
+      final container0 = tester.widget<NixMotionContainer>(
         find.descendant(
           of: find.byKey(const Key('tile_0')),
-          matching: find.byType(AnimatedContainer),
+          matching: find.byType(NixMotionContainer),
         ).first,
       );
       final radius0 = (container0.decoration as BoxDecoration).borderRadius as BorderRadius;
@@ -79,10 +79,10 @@ void main() {
       expect(radius0.bottomRight.x, equals(6.0));
 
       // Last item
-      final container1 = tester.widget<AnimatedContainer>(
+      final container1 = tester.widget<NixMotionContainer>(
         find.descendant(
           of: find.byKey(const Key('tile_1')),
-          matching: find.byType(AnimatedContainer),
+          matching: find.byType(NixMotionContainer),
         ).first,
       );
       final radius1 = (container1.decoration as BoxDecoration).borderRadius as BorderRadius;
@@ -124,10 +124,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Middle item
-      final container1 = tester.widget<AnimatedContainer>(
+      final container1 = tester.widget<NixMotionContainer>(
         find.descendant(
           of: find.byKey(const Key('tile_1')),
-          matching: find.byType(AnimatedContainer),
+          matching: find.byType(NixMotionContainer),
         ).first,
       );
       final radius1 = (container1.decoration as BoxDecoration).borderRadius as BorderRadius;
@@ -151,10 +151,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final container = tester.widget<AnimatedContainer>(
+      final container = tester.widget<NixMotionContainer>(
         find.descendant(
           of: find.byType(NixSwitchTile),
-          matching: find.byType(AnimatedContainer),
+          matching: find.byType(NixMotionContainer),
         ).first,
       );
       final radius = (container.decoration as BoxDecoration).borderRadius as BorderRadius;
@@ -358,24 +358,24 @@ void main() {
       await tester.pumpAndSettle();
 
       // First item
-      final container0 = tester.widget<AnimatedContainer>(
-        find.descendant(of: find.byKey(const Key('builder_tile_0')), matching: find.byType(AnimatedContainer)).first,
+      final container0 = tester.widget<NixMotionContainer>(
+        find.descendant(of: find.byKey(const Key('builder_tile_0')), matching: find.byType(NixMotionContainer)).first,
       );
       final radius0 = (container0.decoration as BoxDecoration).borderRadius as BorderRadius;
       expect(radius0.topLeft.x, equals(12.0));
       expect(radius0.bottomLeft.x, equals(6.0));
 
       // Middle item
-      final container1 = tester.widget<AnimatedContainer>(
-        find.descendant(of: find.byKey(const Key('builder_tile_1')), matching: find.byType(AnimatedContainer)).first,
+      final container1 = tester.widget<NixMotionContainer>(
+        find.descendant(of: find.byKey(const Key('builder_tile_1')), matching: find.byType(NixMotionContainer)).first,
       );
       final radius1 = (container1.decoration as BoxDecoration).borderRadius as BorderRadius;
       expect(radius1.topLeft.x, equals(6.0));
       expect(radius1.bottomLeft.x, equals(6.0));
 
       // Last item
-      final container3 = tester.widget<AnimatedContainer>(
-        find.descendant(of: find.byKey(const Key('builder_tile_3')), matching: find.byType(AnimatedContainer)).first,
+      final container3 = tester.widget<NixMotionContainer>(
+        find.descendant(of: find.byKey(const Key('builder_tile_3')), matching: find.byType(NixMotionContainer)).first,
       );
       final radius3 = (container3.decoration as BoxDecoration).borderRadius as BorderRadius;
       expect(radius3.topLeft.x, equals(6.0));
@@ -407,8 +407,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final container0 = tester.widget<AnimatedContainer>(
-        find.descendant(of: find.byKey(const Key('list_view_tile_0')), matching: find.byType(AnimatedContainer)).first,
+      final container0 = tester.widget<NixMotionContainer>(
+        find.descendant(of: find.byKey(const Key('list_view_tile_0')), matching: find.byType(NixMotionContainer)).first,
       );
       final radius0 = (container0.decoration as BoxDecoration).borderRadius as BorderRadius;
       expect(radius0.topLeft.x, equals(12.0));

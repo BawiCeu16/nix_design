@@ -602,15 +602,20 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
 
-        // Exactly 1 AnimatedContainer inside NixSwitch (the thumb itself, no inner splash child)
+        // Exactly 1 thumb Container with shadow inside NixSwitch (no inner splash child)
         final thumbFinder = find.descendant(
           of: find.byType(NixSwitch),
-          matching: find.byType(AnimatedContainer),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Container &&
+                w.decoration is ShapeDecoration &&
+                (w.decoration! as ShapeDecoration).shadows != null,
+          ),
         );
         expect(thumbFinder, findsOneWidget);
 
         // Verify only 1 base shadow, no glow or halo BoxShadow
-        final thumbContainer = tester.widget<AnimatedContainer>(thumbFinder);
+        final thumbContainer = tester.widget<Container>(thumbFinder);
         final thumbDecor = thumbContainer.decoration as ShapeDecoration;
         expect(thumbDecor.shadows!.length, equals(1)); // Base shadow only
 
@@ -722,6 +727,61 @@ void main() {
 
       focusNode.dispose();
     });
+
+    testWidgets(
+      'NixSwitch indicator slides with NixMotion.expressive spring overshoot by default',
+      (tester) async {
+        bool switchVal = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    return NixSwitch(
+                      value: switchVal,
+                      onChanged: (val) => setState(() => switchVal = val),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(NixSwitch));
+        await tester.pump();
+
+        double maxAlignX = -1.0;
+        for (int i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          final alignFinder = find.descendant(
+            of: find.byType(NixSwitch),
+            matching: find.byType(Align),
+          );
+          final align = tester.widget<Align>(alignFinder).alignment as Alignment;
+          if (align.x > maxAlignX) {
+            maxAlignX = align.x;
+          }
+        }
+
+        // Expressive default spring gently overshoots +1.0 before settling at centerRight
+        expect(maxAlignX, greaterThan(1.0));
+
+        await tester.pumpAndSettle();
+        final settledAlign = tester
+            .widget<Align>(
+              find.descendant(
+                of: find.byType(NixSwitch),
+                matching: find.byType(Align),
+              ),
+            )
+            .alignment as Alignment;
+        expect(settledAlign.x, closeTo(1.0, 0.002));
+      },
+    );
   });
 
   group('NixChip & NixFilterChip', () {
@@ -1250,7 +1310,7 @@ void main() {
           matching: find.byType(KeyedSubtree),
         );
         final phoneItemSize = tester.getSize(phoneItemFinder);
-        final expectedPhoneItemWidth =
+        const expectedPhoneItemWidth =
             (368.0 - 8.0) / 3; // padding 4.0 horizontal on both sides
         expect(phoneItemSize.width, closeTo(expectedPhoneItemWidth, 0.1));
 
@@ -1267,7 +1327,7 @@ void main() {
           matching: find.byType(KeyedSubtree),
         );
         final wideItemSize = tester.getSize(wideItemFinder);
-        final expectedWideItemWidth = (560.0 - 8.0) / 3;
+        const expectedWideItemWidth = (560.0 - 8.0) / 3;
         expect(wideItemSize.width, closeTo(expectedWideItemWidth, 0.1));
 
         // Tap on third item on wide screen
@@ -1848,6 +1908,97 @@ void main() {
         expect(dimDecoratedBoxFinder, findsAtLeastNWidgets(1));
       },
     );
+
+    testWidgets(
+      'slides indicator smoothly to 4th and 5th items without stalling or wall-bouncing',
+      (tester) async {
+        for (final itemCount in [4, 5]) {
+          int selectedIndex = 0;
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                bottomNavigationBar: StatefulBuilder(
+                  builder: (context, setState) {
+                    return NixBottomBar(
+                      currentIndex: selectedIndex,
+                      onTap: (idx) => setState(() => selectedIndex = idx),
+                      items: [
+                        for (int i = 0; i < itemCount; i++)
+                          NixBottomBarItem(
+                            icon: const Icon(Icons.circle_outlined),
+                            label: 'Tab $i',
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final lastIdx = itemCount - 1;
+          final double slotWidth = tester
+              .getSize(
+                find.ancestor(
+                  of: find.text('Tab 0'),
+                  matching: find.byType(KeyedSubtree),
+                ),
+              )
+              .width;
+          final barRenderObject = tester.renderObject(
+            find.descendant(
+              of: find.byType(NixBottomBar),
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is MultiChildRenderObjectWidget &&
+                    w.children.length == itemCount,
+              ),
+            ).first,
+          );
+
+          const double startLeft = 0.0;
+          final double targetLeft = slotWidth * lastIdx;
+
+          double? readPaintedIndicatorLeft() {
+            double? capturedLeft;
+            expect(
+              barRenderObject,
+              paints
+                ..something((methodName, arguments) {
+                  if (methodName == #drawRRect && arguments.isNotEmpty) {
+                    capturedLeft = (arguments[0] as RRect).left;
+                    return true;
+                  }
+                  return false;
+                }),
+            );
+            return capturedLeft;
+          }
+
+          // Tap the 4th / 5th tab
+          await tester.tap(find.text('Tab $lastIdx'));
+          await tester.pump();
+          expect(selectedIndex, equals(lastIdx));
+
+          // Sample pill x progression through motor slide (~280ms smooth glide)
+          await tester.pump(const Duration(milliseconds: 50));
+          final leftAt50 = readPaintedIndicatorLeft()!;
+          expect(leftAt50, greaterThan(startLeft + 4.0));
+          expect(leftAt50, lessThan(targetLeft - 8.0));
+
+          await tester.pump(const Duration(milliseconds: 110));
+          final leftAt160 = readPaintedIndicatorLeft()!;
+          expect(leftAt160, greaterThan(leftAt50 + 4.0));
+          expect(leftAt160, lessThanOrEqualTo(targetLeft + 0.5));
+
+          await tester.pumpAndSettle();
+          final leftSettled = readPaintedIndicatorLeft()!;
+          expect(leftSettled, closeTo(targetLeft, 0.5));
+        }
+      },
+    );
   });
 
   group('NixSnackBar', () {
@@ -2100,6 +2251,64 @@ void main() {
         await tester.pumpAndSettle();
       },
     );
+
+    testWidgets(
+      'NixSnackBar open and close use Expressive spring slide motion by default',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () {
+                    NixSnackBar.show(
+                      context,
+                      position: NixSnackBarPosition.bottom,
+                      message: 'Expressive Toast',
+                    );
+                  },
+                  child: const Text('Show Expressive'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Show Expressive'));
+        await tester.pump();
+
+        double minDySeen = 3.0;
+        for (int i = 0; i < 16; i++) {
+          await tester.pump(const Duration(milliseconds: 14));
+          final slide = tester.widget<SlideTransition>(
+            find.byKey(const Key('nix_snack_bar_slide')),
+          );
+          if (slide.position.value.dy < minDySeen) {
+            minDySeen = slide.position.value.dy;
+          }
+        }
+
+        // Bottom slide-up expresses slight upward spring overshoot (< 0.0)
+        expect(minDySeen, lessThan(0.0));
+
+        await tester.pumpAndSettle();
+        final settledSlide = tester.widget<SlideTransition>(
+          find.byKey(const Key('nix_snack_bar_slide')),
+        );
+        expect(settledSlide.position.value, equals(Offset.zero));
+
+        NixSnackBar.dismiss();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        final exitSlide = tester.widget<SlideTransition>(
+          find.byKey(const Key('nix_snack_bar_slide')),
+        );
+        expect(exitSlide.position.value.dy, greaterThan(0.0));
+
+        await tester.pumpAndSettle();
+        expect(find.text('Expressive Toast'), findsNothing);
+      },
+    );
   });
 
   group('NixDialog', () {
@@ -2163,5 +2372,372 @@ void main() {
         expect(find.byType(NixDialog), findsNothing);
       },
     );
+
+    testWidgets('uses compact default inner paddings and conditional gaps', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NixDialog(
+              icon: const Icon(Icons.info_outline),
+              title: const Text('Title'),
+              content: const Text('Body'),
+              actions: [
+                NixButton.filled(label: const Text('OK'), onPressed: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final scrollView = tester.widget<SingleChildScrollView>(
+        find.descendant(
+          of: find.byType(NixDialog),
+          matching: find.byType(SingleChildScrollView),
+        ),
+      );
+      expect(scrollView.padding, const EdgeInsets.all(16.0));
+
+      final wrapFinder = find.descendant(
+        of: find.byType(NixDialog),
+        matching: find.byType(Wrap),
+      );
+      final actionsPad = tester.widget<Padding>(
+        find.ancestor(of: wrapFinder, matching: find.byType(Padding)).first,
+      );
+      expect(
+        actionsPad.padding,
+        const EdgeInsets.only(left: 16.0, right: 16.0, bottom: 16.0),
+      );
+
+      final iconRect = tester.getRect(
+        find
+            .ancestor(
+              of: find.byIcon(Icons.info_outline),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      final titleRect = tester.getRect(find.text('Title'));
+      final contentRect = tester.getRect(find.text('Body'));
+      expect(titleRect.top - iconRect.bottom, closeTo(12.0, 0.1));
+      expect(contentRect.top - titleRect.bottom, closeTo(6.0, 0.1));
+
+      // Omitting content skips the title-to-content spacer instead of leaving dead gap
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NixDialog(
+              title: const Text('Title Only'),
+              actions: [
+                NixButton.filled(label: const Text('OK'), onPressed: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final titleOnlyRect = tester.getRect(find.text('Title Only'));
+      final wrapRect = tester.getRect(wrapFinder);
+      expect(wrapRect.top - titleOnlyRect.bottom, closeTo(16.0, 0.1));
+    });
+
+    testWidgets('showNixDialog preserves enclosing NixTheme override', (
+      tester,
+    ) async {
+      const overrideColor = Color(0xFF00897B);
+      Color? dialogPrimary;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NixTheme(
+            data: const NixThemeData(primary: overrideColor),
+            child: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () {
+                    showNixDialog<void>(
+                      context: context,
+                      builder: (dialogContext) {
+                        dialogPrimary = NixTheme.of(dialogContext).primary;
+                        return const NixDialog(title: Text('Themed'));
+                      },
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(dialogPrimary, equals(overrideColor));
+    });
+
+    testWidgets(
+      'showNixDialog uses NixMotion.expressive open transition by default',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () {
+                    showNixDialog<void>(
+                      context: context,
+                      builder: (_) => const NixDialog(
+                        title: Text('Expressive Dialog'),
+                      ),
+                    );
+                  },
+                  child: const Text('Show Expressive Dialog'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Show Expressive Dialog'));
+        await tester.pump();
+
+        double maxScaleSeen = 0.0;
+        for (int i = 0; i < 18; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          final scaleFinder = find.ancestor(
+            of: find.byType(NixDialog),
+            matching: find.byType(ScaleTransition),
+          );
+          if (scaleFinder.evaluate().isNotEmpty) {
+            final scale = tester
+                .widget<ScaleTransition>(scaleFinder.first)
+                .scale
+                .value;
+            if (scale > maxScaleSeen) {
+              maxScaleSeen = scale;
+            }
+          }
+        }
+
+        // Expressive default spring curve produces gentle > 1.0 pop overshoot
+        expect(maxScaleSeen, greaterThan(1.0));
+        expect(
+          NixMotion.expressiveCurve.transform(0.5),
+          greaterThan(1.0),
+        );
+
+        await tester.pumpAndSettle();
+        final settledScale = tester
+            .widget<ScaleTransition>(
+              find
+                  .ancestor(
+                    of: find.byType(NixDialog),
+                    matching: find.byType(ScaleTransition),
+                  )
+                  .first,
+            )
+            .scale
+            .value;
+        expect(settledScale, closeTo(1.0, 0.002));
+      },
+    );
+  });
+
+  group('NixMotion & Optimization Regressions', () {
+    test('NixMotionCurve satisfies normalized Curve contract and resolves', () {
+      const curve = NixMotion.standardCurve;
+      expect(curve.transform(0.0), equals(0.0));
+      expect(curve.transform(1.0), equals(1.0));
+      expect(curve.transform(0.5), inInclusiveRange(0.2, 0.99));
+
+      const customCurve = NixMotion.spatialCurve;
+      expect(customCurve.transform(0.0), equals(0.0));
+      expect(customCurve.transform(1.0), equals(1.0));
+
+      final resolvedExplicit = NixMotion.resolve(motion: NixMotion.snappy);
+      expect(resolvedExplicit, equals(NixMotion.snappy));
+
+      final resolvedDuration = NixMotion.resolve(
+        duration: const Duration(milliseconds: 180),
+      );
+      expect(resolvedDuration.duration, equals(const Duration(milliseconds: 180)));
+
+      final resolvedZero = NixMotion.resolve(duration: Duration.zero);
+      expect(resolvedZero, equals(const Motion.instant()));
+    });
+
+    testWidgets('NixTheme overrides ThemeData extension precedence', (
+      tester,
+    ) async {
+      const extPrimary = Color(0xFF1E88E5);
+      const subtreePrimary = Color(0xFFD81B60);
+      late Color resolved;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            extensions: const [NixThemeData(primary: extPrimary)],
+          ),
+          home: NixTheme(
+            data: const NixThemeData(primary: subtreePrimary),
+            child: Builder(
+              builder: (context) {
+                resolved = NixThemeData.of(context).primary!;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+
+      expect(resolved, equals(subtreePrimary));
+    });
+
+    testWidgets(
+      'NixSegmentedControl works inside IntrinsicWidth and RTL directionality',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                body: Center(
+                  child: IntrinsicWidth(
+                    child: NixSegmentedControl<int>(
+                      value: 0,
+                      onChanged: _noopIntChanged,
+                      items: [
+                        NixSegment(value: 0, label: 'First'),
+                        NixSegment(value: 1, label: 'Second'),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final firstX = tester.getCenter(find.text('First')).dx;
+        final secondX = tester.getCenter(find.text('Second')).dx;
+        // In RTL, index 0 sits to the right of index 1
+        expect(firstX, greaterThan(secondX));
+      },
+    );
+
+    testWidgets('NixCard renders borderColor when border is null', (
+      tester,
+    ) async {
+      const expectedBorder = Color(0xFFE53935);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: NixCard(
+              borderColor: expectedBorder,
+              child: Text('Bordered'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final material = tester.widget<Material>(
+        find.descendant(
+          of: find.byType(NixCard),
+          matching: find.byType(Material),
+        ).first,
+      );
+      final shape = material.shape as RoundedRectangleBorder;
+      expect(shape.side.color, equals(expectedBorder));
+    });
+
+    test('NixSnackBar.create honors custom margin', () {
+      const customMargin = EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0);
+      final bar = NixSnackBar.create(
+        content: const Text('Hello'),
+        margin: customMargin,
+      );
+      expect(bar.margin, equals(customMargin));
+    });
+
+    testWidgets('NixListView.separated invokes separatorBuilder', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              height: 300,
+              child: NixListView.separated(
+                itemCount: 3,
+                itemBuilder: (context, index) => NixListItem(
+                  key: ValueKey<int>(index),
+                  title: Text('Row $index'),
+                ),
+                separatorBuilder: (context, index) => Divider(
+                  key: ValueKey<String>('sep_$index'),
+                  height: 1,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey<String>('sep_0')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('sep_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('sep_2')), findsNothing);
+    });
+
+    testWidgets('NixSwitchList lays out horizontally on Axis.horizontal', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: NixSwitchList(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  SizedBox(
+                    width: 180,
+                    child: NixSwitchTile(
+                      value: true,
+                      onChanged: null,
+                      title: Text('One'),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 180,
+                    child: NixSwitchTile(
+                      value: false,
+                      onChanged: null,
+                      title: Text('Two'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final oneRect = tester.getRect(find.text('One'));
+      final twoRect = tester.getRect(find.text('Two'));
+      expect(twoRect.left, greaterThan(oneRect.right));
+      expect((oneRect.top - twoRect.top).abs(), lessThan(4.0));
+    });
   });
 }
+
+void _noopIntChanged(int _) {}

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:motor/motor.dart';
 
 import '../../theme/nix_geometry.dart';
+import '../../theme/nix_motion.dart';
 import '../../theme/nix_theme_data.dart';
 import '../buttons/nix_button.dart';
+import '../common/nix_motion_widgets.dart';
 import '../inputs/nix_switch.dart';
 import '../lists/nix_list_item.dart';
 import '../lists/nix_list_physics.dart';
@@ -74,7 +77,8 @@ class NixExpandable extends StatefulWidget {
     this.showDivider = false,
     this.divider,
     this.animationDuration = const Duration(milliseconds: 250),
-    this.curve = Curves.easeInOutCubic,
+    this.curve = NixMotion.expressiveCurve,
+    this.motion,
     this.splashColor,
     this.highlightColor,
     this.hoverColor,
@@ -159,7 +163,8 @@ class NixExpandable extends StatefulWidget {
     this.showDivider = false,
     this.divider,
     this.animationDuration = const Duration(milliseconds: 250),
-    this.curve = Curves.easeInOutCubic,
+    this.curve = NixMotion.expressiveCurve,
+    this.motion,
     this.splashColor,
     this.highlightColor,
     this.hoverColor,
@@ -247,7 +252,8 @@ class NixExpandable extends StatefulWidget {
     this.showDivider = true,
     this.divider,
     this.animationDuration = const Duration(milliseconds: 260),
-    this.curve = Curves.easeInOutCubic,
+    this.curve = NixMotion.expressiveCurve,
+    this.motion,
     this.splashColor,
     this.highlightColor,
     this.hoverColor,
@@ -312,9 +318,13 @@ class NixExpandable extends StatefulWidget {
   final Curve curve;
 
   // Ink Ripple & Splash
+  /// Optional custom splash, highlight, and hover colors.
   final Color? splashColor;
   final Color? highlightColor;
   final Color? hoverColor;
+
+  /// Optional `motor` motion override driving expand/collapse transitions.
+  final Motion? motion;
 
   // Switch Tile properties
   final bool isSwitchTile;
@@ -357,41 +367,103 @@ class NixExpandable extends StatefulWidget {
   State<NixExpandable> createState() => _NixExpandableState();
 }
 
+class _Clamp01Animation extends Animation<double>
+    with AnimationWithParentMixin<double> {
+  _Clamp01Animation(this.parent);
+
+  @override
+  final Animation<double> parent;
+
+  @override
+  double get value => parent.value.clamp(0.0, 1.0);
+}
+
 class _NixExpandableState extends State<NixExpandable>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _animation;
+  late final BoundedSingleMotionController _controller;
+  late final Animation<double> _clampedSizeFactor;
+  late final Animation<double> _fadeAnimation;
   late final Animation<double> _chevronAnimation;
+  late final ValueNotifier<bool> _isCollapsedNotifier;
 
   late bool _isExpanded;
+  Motion _resolvedMotion = NixMotion.expressive;
 
   @override
   void initState() {
     super.initState();
     _isExpanded = widget.expanded ?? widget.initiallyExpanded;
-    _controller = AnimationController(
-      duration: widget.animationDuration,
+    _resolvedMotion = _computeTargetMotion();
+    _controller = BoundedSingleMotionController(
       vsync: this,
-      value: _isExpanded ? 1.0 : 0.0,
+      motion: _resolvedMotion,
+      initialValue: _isExpanded ? 1.0 : 0.0,
+      lowerBound: 0.0,
+      upperBound: 1.0,
+      velocityTracking: const VelocityTracking.off(),
     );
-    _animation = CurvedAnimation(
-      parent: _controller,
-      curve: widget.curve,
+    _clampedSizeFactor = _controller.drive(Tween<double>(begin: 0.0, end: 1.0));
+    _fadeAnimation = _Clamp01Animation(_controller).drive(
+      CurveTween(
+        curve: const Interval(0.18, 1.0, curve: NixMotion.standardCurve),
+      ),
     );
-    _chevronAnimation = Tween<double>(begin: 0.0, end: 0.5).animate(_animation);
+    _chevronAnimation = Tween<double>(begin: 0.0, end: 0.5).animate(_controller);
+    _isCollapsedNotifier = ValueNotifier<bool>(!_isExpanded);
+    _controller.addListener(_syncCollapsedFlag);
+    _controller.addStatusListener((_) => _syncCollapsedFlag());
+  }
+
+  void _syncCollapsedFlag() {
+    final bool collapsed =
+        !_isExpanded && _controller.value <= 0.001 && !_controller.isAnimating;
+    if (_isCollapsedNotifier.value != collapsed) {
+      _isCollapsedNotifier.value = collapsed;
+    }
+  }
+
+  Motion _computeTargetMotion() {
+    final Duration defaultDuration = widget.isUpdateTile
+        ? const Duration(milliseconds: 260)
+        : const Duration(milliseconds: 250);
+    return NixMotion.resolve(
+      motion: widget.motion,
+      duration: widget.animationDuration == defaultDuration
+          ? null
+          : widget.animationDuration,
+      curve: widget.curve == NixMotion.expressiveCurve ? null : widget.curve,
+      fallback: NixMotion.expressive.scaleTo(defaultDuration),
+    );
   }
 
   @override
   void didUpdateWidget(covariant NixExpandable oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.motion != oldWidget.motion ||
+        widget.animationDuration != oldWidget.animationDuration ||
+        widget.curve != oldWidget.curve) {
+      final nextMotion = _computeTargetMotion();
+      if (_resolvedMotion != nextMotion) {
+        _resolvedMotion = nextMotion;
+        _controller.motion = nextMotion;
+      }
+    }
     if (widget.expanded != null && widget.expanded != _isExpanded) {
-      _setExpanded(widget.expanded!);
+      _isExpanded = widget.expanded!;
+      if (_isExpanded) {
+        _isCollapsedNotifier.value = false;
+        _controller.forward();
+      } else {
+        _controller.reverse();
+      }
     }
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_syncCollapsedFlag);
     _controller.dispose();
+    _isCollapsedNotifier.dispose();
     super.dispose();
   }
 
@@ -399,6 +471,7 @@ class _NixExpandableState extends State<NixExpandable>
     if (_isExpanded == value) return;
     setState(() => _isExpanded = value);
     if (_isExpanded) {
+      _isCollapsedNotifier.value = false;
       _controller.forward();
     } else {
       _controller.reverse();
@@ -409,14 +482,18 @@ class _NixExpandableState extends State<NixExpandable>
     if (!widget.enabled) return;
     HapticFeedback.lightImpact();
     final next = !_isExpanded;
-    _setExpanded(next);
+    if (widget.expanded == null) {
+      _setExpanded(next);
+    }
     widget.onExpansionChanged?.call(next);
   }
 
   void _handleSwitchChanged(bool val) {
     widget.onSwitchChanged?.call(val);
     if (widget.expandOnSwitch) {
-      _setExpanded(val);
+      if (widget.expanded == null) {
+        _setExpanded(val);
+      }
       widget.onExpansionChanged?.call(val);
     }
   }
@@ -472,9 +549,7 @@ class _NixExpandableState extends State<NixExpandable>
     );
   }
 
-  Widget _buildChevron(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+  Widget _buildChevron(ColorScheme colors) {
     final effectiveColor = widget.chevronColor ?? colors.onSurfaceVariant;
 
     return RotationTransition(
@@ -490,14 +565,14 @@ class _NixExpandableState extends State<NixExpandable>
     );
   }
 
-  Widget _buildHeaderContent(BuildContext context) {
+  Widget _buildHeaderContent(
+    ThemeData theme,
+    ColorScheme colors,
+    Color primaryColor,
+  ) {
     if (widget.header != null) {
       return widget.header!;
     }
-
-    final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
-    final colors = theme.colorScheme;
 
     Widget? leading = widget.leading;
     Widget? title = widget.title;
@@ -510,14 +585,14 @@ class _NixExpandableState extends State<NixExpandable>
         width: 38,
         height: 38,
         decoration: BoxDecoration(
-          color: (nixTheme.primary ?? colors.primary).withValues(alpha: 0.12),
+          color: primaryColor.withValues(alpha: 0.12),
           shape: BoxShape.circle,
         ),
         child: Center(
           child: Icon(
             Icons.system_update_rounded,
             size: 20,
-            color: nixTheme.primary ?? colors.primary,
+            color: primaryColor,
           ),
         ),
       );
@@ -538,7 +613,7 @@ class _NixExpandableState extends State<NixExpandable>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7.0, vertical: 2.0),
               decoration: BoxDecoration(
-                color: (nixTheme.primary ?? colors.primary).withValues(alpha: 0.14),
+                color: primaryColor.withValues(alpha: 0.14),
                 borderRadius: NixGeometry.pillBorderRadius,
               ),
               child: Text(
@@ -548,7 +623,7 @@ class _NixExpandableState extends State<NixExpandable>
                 style: (theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11))
                     .copyWith(
                   fontWeight: FontWeight.w600,
-                  color: nixTheme.primary ?? colors.primary,
+                  color: primaryColor,
                 ),
               ),
             ),
@@ -595,10 +670,10 @@ class _NixExpandableState extends State<NixExpandable>
         final badgeWidget = Container(
           padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 3.0),
           decoration: BoxDecoration(
-            color: (nixTheme.primary ?? colors.primary).withValues(alpha: 0.14),
+            color: primaryColor.withValues(alpha: 0.14),
             borderRadius: NixGeometry.pillBorderRadius,
             border: Border.all(
-              color: (nixTheme.primary ?? colors.primary).withValues(alpha: 0.28),
+              color: primaryColor.withValues(alpha: 0.28),
               width: 1.0,
             ),
           ),
@@ -607,7 +682,7 @@ class _NixExpandableState extends State<NixExpandable>
             style: (theme.textTheme.labelSmall ?? const TextStyle(fontSize: 10))
                 .copyWith(
               fontWeight: FontWeight.w600,
-              color: nixTheme.primary ?? colors.primary,
+              color: primaryColor,
               letterSpacing: 0.3,
             ),
           ),
@@ -630,7 +705,9 @@ class _NixExpandableState extends State<NixExpandable>
       switchWidget = NixSwitch(
         key: widget.switchKey,
         value: widget.switchValue!,
-        onChanged: widget.enabled ? _handleSwitchChanged : null,
+        onChanged: (widget.enabled && widget.onSwitchChanged != null)
+            ? _handleSwitchChanged
+            : null,
         activeColor: widget.activeColor,
         inactiveColor: widget.inactiveColor,
         activeTrackColor: widget.activeTrackColor,
@@ -647,7 +724,7 @@ class _NixExpandableState extends State<NixExpandable>
     return Row(
       children: [
         if (showLeadingChevron) ...[
-          _buildChevron(context),
+          _buildChevron(colors),
           const SizedBox(width: 12),
         ],
         if (widget.isSwitchTile &&
@@ -660,9 +737,7 @@ class _NixExpandableState extends State<NixExpandable>
           IconTheme(
             data: IconThemeData(
               color: widget.enabled
-                  ? (_isExpanded
-                      ? (nixTheme.primary ?? colors.primary)
-                      : colors.onSurfaceVariant)
+                  ? (_isExpanded ? primaryColor : colors.onSurfaceVariant)
                   : colors.onSurfaceVariant.withValues(alpha: 0.38),
               size: 24.0,
             ),
@@ -713,15 +788,18 @@ class _NixExpandableState extends State<NixExpandable>
         ],
         if (showTrailingChevron) ...[
           const SizedBox(width: 10),
-          _buildChevron(context),
+          _buildChevron(colors),
         ],
       ],
     );
   }
 
-  Widget _buildMetadataChip(BuildContext context, IconData icon, String text) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+  Widget _buildMetadataChip(
+    ThemeData theme,
+    ColorScheme colors,
+    IconData icon,
+    String text,
+  ) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
       decoration: BoxDecoration(
@@ -746,11 +824,12 @@ class _NixExpandableState extends State<NixExpandable>
     );
   }
 
-  Widget _buildExpandedContent(BuildContext context) {
-    final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
-    final colors = theme.colorScheme;
-
+  Widget _buildExpandedContent(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme colors,
+    Color primaryColor,
+  ) {
     final bodyWidgets = <Widget>[];
 
     if (widget.isUpdateTile) {
@@ -768,7 +847,8 @@ class _NixExpandableState extends State<NixExpandable>
             children: [
               if (widget.version != null)
                 _buildMetadataChip(
-                  context,
+                  theme,
+                  colors,
                   Icons.tag_rounded,
                   widget.version!.startsWith('v')
                       ? widget.version!
@@ -776,19 +856,22 @@ class _NixExpandableState extends State<NixExpandable>
                 ),
               if (widget.buildNumber != null)
                 _buildMetadataChip(
-                  context,
+                  theme,
+                  colors,
                   Icons.numbers_rounded,
                   'Build ${widget.buildNumber}',
                 ),
               if (widget.releaseDate != null)
                 _buildMetadataChip(
-                  context,
+                  theme,
+                  colors,
                   Icons.calendar_today_rounded,
                   widget.releaseDate!,
                 ),
               if (widget.fileSize != null)
                 _buildMetadataChip(
-                  context,
+                  theme,
+                  colors,
                   Icons.storage_rounded,
                   widget.fileSize!,
                 ),
@@ -818,7 +901,7 @@ class _NixExpandableState extends State<NixExpandable>
                   ),
                 ),
               const SizedBox(height: 8),
-              for (final fix in widget.fixes!) ...[
+              for (final fix in widget.fixes!)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 3.0),
                   child: Row(
@@ -829,7 +912,7 @@ class _NixExpandableState extends State<NixExpandable>
                         child: Icon(
                           Icons.check_circle_rounded,
                           size: 15,
-                          color: nixTheme.primary ?? colors.primary,
+                          color: primaryColor,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -847,7 +930,6 @@ class _NixExpandableState extends State<NixExpandable>
                     ],
                   ),
                 ),
-              ],
             ],
           ),
         );
@@ -870,6 +952,13 @@ class _NixExpandableState extends State<NixExpandable>
       // 4. Progress bar (downloading / installing)
       if (widget.progress != null || widget.isUpdating) {
         if (bodyWidgets.isNotEmpty) bodyWidgets.add(const SizedBox(height: 12));
+        final double? clampedProgress =
+            widget.progress != null && widget.progress!.isFinite
+            ? widget.progress!.clamp(0.0, 1.0)
+            : null;
+        final int progressPercent = clampedProgress != null
+            ? (clampedProgress * 100).round()
+            : 0;
         bodyWidgets.add(
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -878,14 +967,14 @@ class _NixExpandableState extends State<NixExpandable>
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    widget.progress != null
-                        ? 'Downloading update... ${(widget.progress! * 100).toInt()}%'
+                    clampedProgress != null
+                        ? 'Downloading update... $progressPercent%'
                         : 'Preparing update...',
                     style: (theme.textTheme.bodySmall ??
                             const TextStyle(fontSize: 12))
                         .copyWith(
                       fontWeight: FontWeight.w500,
-                      color: nixTheme.primary ?? colors.primary,
+                      color: primaryColor,
                     ),
                   ),
                 ],
@@ -894,11 +983,9 @@ class _NixExpandableState extends State<NixExpandable>
               ClipRRect(
                 borderRadius: NixGeometry.pillBorderRadius,
                 child: LinearProgressIndicator(
-                  value: widget.progress,
+                  value: clampedProgress,
                   backgroundColor: colors.surfaceContainerHighest,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    nixTheme.primary ?? colors.primary,
-                  ),
+                  valueColor: AlwaysStoppedAnimation<Color>(primaryColor),
                   minHeight: 6.0,
                 ),
               ),
@@ -958,6 +1045,10 @@ class _NixExpandableState extends State<NixExpandable>
       }
     }
 
+    if (bodyWidgets.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
     return Padding(
       padding: widget.contentPadding,
       child: Column(
@@ -971,7 +1062,9 @@ class _NixExpandableState extends State<NixExpandable>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final nixOverride = NixThemeData.maybeOverrideOf(context, theme);
     final colors = theme.colorScheme;
+    final primaryColor = nixOverride?.primary ?? colors.primary;
 
     final computedRadius = _computeRadius(context);
 
@@ -1007,9 +1100,23 @@ class _NixExpandableState extends State<NixExpandable>
     final bool canTapToExpand = widget.enabled &&
         (!widget.isSwitchTile || widget.expandOnTap);
 
-    return AnimatedContainer(
-      duration: widget.animationDuration,
-      curve: widget.curve,
+    final expandedBody = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.showDivider)
+          widget.divider ??
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: colors.outlineVariant.withValues(alpha: 0.3),
+              ),
+        _buildExpandedContent(context, theme, colors, primaryColor),
+      ],
+    );
+
+    return NixMotionContainer(
+      motion: _resolvedMotion,
       decoration: BoxDecoration(
         color: effectiveBgColor,
         borderRadius: computedRadius,
@@ -1031,25 +1138,31 @@ class _NixExpandableState extends State<NixExpandable>
                 hoverColor: widget.hoverColor,
                 child: Padding(
                   padding: widget.headerPadding ?? widget.padding,
-                  child: _buildHeaderContent(context),
+                  child: _buildHeaderContent(theme, colors, primaryColor),
                 ),
               ),
             ),
-            if (widget.showDivider)
-              FadeTransition(
-                opacity: _animation,
-                child: widget.divider ??
-                    Divider(
-                      height: 1,
-                      thickness: 1,
-                      color: colors.outlineVariant.withValues(alpha: 0.3),
+            SizeTransition(
+              sizeFactor: _clampedSizeFactor,
+              alignment: Alignment.topCenter,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _isCollapsedNotifier,
+                child: expandedBody,
+                builder: (context, isFullyCollapsed, child) {
+                  return Offstage(
+                    offstage: isFullyCollapsed,
+                    child: IgnorePointer(
+                      ignoring: !_isExpanded,
+                      child: ExcludeSemantics(
+                        excluding: !_isExpanded,
+                        child: FadeTransition(
+                          opacity: _fadeAnimation,
+                          child: child,
+                        ),
+                      ),
                     ),
-              ),
-            ClipRect(
-              child: SizeTransition(
-                sizeFactor: _animation,
-                alignment: Alignment.topCenter,
-                child: _buildExpandedContent(context),
+                  );
+                },
               ),
             ),
           ],

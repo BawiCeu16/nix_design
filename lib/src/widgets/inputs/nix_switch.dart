@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:motor/motor.dart';
 
 import '../../theme/nix_geometry.dart';
+import '../../theme/nix_motion.dart';
 import '../../theme/nix_theme_data.dart';
 
 /// A stadium/pill toggle switch following Flutter's native [Switch] ergonomics
@@ -22,6 +24,7 @@ class NixSwitch extends StatefulWidget {
     this.enableFeedback = true,
     this.duration,
     this.curve,
+    this.motion,
   });
 
   /// Whether this switch is turned on.
@@ -71,8 +74,11 @@ class NixSwitch extends StatefulWidget {
 
   /// Curve of the toggle and color change animation.
   ///
-  /// Defaults to [NixThemeData.animationCurve] ([Curves.easeOutCubic]).
+  /// Defaults to [NixThemeData.animationCurve].
   final Curve? curve;
+
+  /// Optional `motor` motion override driving track and thumb transitions.
+  final Motion? motion;
 
   bool get enabled => onChanged != null;
 
@@ -82,31 +88,55 @@ class NixSwitch extends StatefulWidget {
 
 class _NixSwitchState extends State<NixSwitch>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late CurvedAnimation _curvedAnimation;
+  late final BoundedSingleMotionController _controller;
   bool? _lastVibratedEnd;
+  Motion _resolvedMotion = NixMotion.expressive;
 
   @override
   void initState() {
     super.initState();
     _lastVibratedEnd = widget.value;
-    _controller = AnimationController(
-      vsync: this,
-      duration: widget.duration ?? const Duration(milliseconds: 200),
-      value: widget.value ? 1.0 : 0.0,
+    _resolvedMotion = NixMotion.resolve(
+      motion: widget.motion,
+      duration: widget.duration,
+      curve: widget.curve,
+      fallback: NixMotion.expressive,
     );
-    _curvedAnimation = CurvedAnimation(
-      parent: _controller,
-      curve: widget.curve ?? Curves.easeOutCubic,
-      reverseCurve: (widget.curve ?? Curves.easeOutCubic).flipped,
+    _controller = BoundedSingleMotionController(
+      vsync: this,
+      motion: _resolvedMotion,
+      initialValue: widget.value ? 1.0 : 0.0,
+      lowerBound: 0.0,
+      upperBound: 1.0,
+      velocityTracking: const VelocityTracking.off(),
     );
     _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
+      if (status == AnimationStatus.completed && _controller.value >= 0.999) {
         _triggerHapticIfFullySlid(true);
-      } else if (status == AnimationStatus.dismissed) {
+      } else if (status == AnimationStatus.dismissed &&
+          _controller.value <= 0.001) {
         _triggerHapticIfFullySlid(false);
       }
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimationTiming(NixThemeData.of(context));
+  }
+
+  void _syncAnimationTiming(NixThemeData nixTheme) {
+    final targetMotion = NixMotion.resolve(
+      motion: widget.motion,
+      duration: widget.duration,
+      curve: widget.curve,
+      fallback: nixTheme.defaultMotion,
+    );
+    if (_resolvedMotion != targetMotion) {
+      _resolvedMotion = targetMotion;
+      _controller.motion = targetMotion;
+    }
   }
 
   void _triggerHapticIfFullySlid(bool isOn) {
@@ -121,16 +151,10 @@ class _NixSwitchState extends State<NixSwitch>
   @override
   void didUpdateWidget(NixSwitch oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.duration != oldWidget.duration && widget.duration != null) {
-      _controller.duration = widget.duration!;
-    }
-    if (widget.curve != oldWidget.curve && widget.curve != null) {
-      _curvedAnimation.dispose();
-      _curvedAnimation = CurvedAnimation(
-        parent: _controller,
-        curve: widget.curve!,
-        reverseCurve: widget.curve!.flipped,
-      );
+    if (widget.motion != oldWidget.motion ||
+        widget.duration != oldWidget.duration ||
+        widget.curve != oldWidget.curve) {
+      _syncAnimationTiming(NixThemeData.of(context));
     }
     if (widget.value != oldWidget.value) {
       if (widget.value) {
@@ -143,7 +167,6 @@ class _NixSwitchState extends State<NixSwitch>
 
   @override
   void dispose() {
-    _curvedAnimation.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -185,13 +208,14 @@ class _NixSwitchState extends State<NixSwitch>
         ? velocity > 0
         : _controller.value >= 0.5;
 
+    final normalizedVelocity = (velocity / 18.0).clamp(-30.0, 30.0);
     if (target != widget.value) {
       widget.onChanged!(target);
     } else {
       if (target) {
-        _controller.forward();
+        _controller.forward(withVelocity: normalizedVelocity);
       } else {
-        _controller.reverse();
+        _controller.reverse(withVelocity: normalizedVelocity);
       }
     }
   }
@@ -220,21 +244,6 @@ class _NixSwitchState extends State<NixSwitch>
         (nixTheme.onPrimary ?? colors.onPrimary);
     final effectiveInactiveThumb =
         widget.thumbColor ?? widget.inactiveColor ?? colors.outline;
-
-    final trackColorAnimation = ColorTween(
-      begin: effectiveInactiveTrack,
-      end: effectiveActiveTrack,
-    ).animate(_curvedAnimation);
-
-    final thumbColorAnimation = ColorTween(
-      begin: effectiveInactiveThumb,
-      end: effectiveActiveThumb,
-    ).animate(_curvedAnimation);
-
-    final alignmentAnimation = AlignmentTween(
-      begin: Alignment.centerLeft,
-      end: Alignment.centerRight,
-    ).animate(_curvedAnimation);
 
     final effectiveTapTargetSize =
         widget.materialTapTargetSize ?? theme.materialTapTargetSize;
@@ -278,10 +287,36 @@ class _NixSwitchState extends State<NixSwitch>
                 child: AnimatedBuilder(
                   animation: _controller,
                   builder: (context, child) {
-                    final currentTrackColor =
-                        trackColorAnimation.value ?? effectiveInactiveTrack;
-                    final currentThumbColor =
-                        thumbColorAnimation.value ?? effectiveInactiveThumb;
+                    final double rawT = _controller.value;
+                    final double t = rawT.clamp(0.0, 1.0);
+                    final double slideT = rawT.clamp(-0.18, 1.18);
+                    final currentTrackColor = t <= 0.0
+                        ? effectiveInactiveTrack
+                        : (t >= 1.0
+                              ? effectiveActiveTrack
+                              : (Color.lerp(
+                                      effectiveInactiveTrack,
+                                      effectiveActiveTrack,
+                                      t,
+                                    ) ??
+                                    effectiveActiveTrack));
+                    final currentThumbColor = t <= 0.0
+                        ? effectiveInactiveThumb
+                        : (t >= 1.0
+                              ? effectiveActiveThumb
+                              : (Color.lerp(
+                                      effectiveInactiveThumb,
+                                      effectiveActiveThumb,
+                                      t,
+                                    ) ??
+                                    effectiveActiveThumb));
+                    final currentAlignment =
+                        Alignment.lerp(
+                          Alignment.centerLeft,
+                          Alignment.centerRight,
+                          slideT,
+                        ) ??
+                        Alignment.centerLeft;
 
                     final displayTrackColor = widget.enabled
                         ? currentTrackColor
@@ -299,10 +334,8 @@ class _NixSwitchState extends State<NixSwitch>
                       ),
                       padding: const EdgeInsets.all(padding),
                       child: Align(
-                        alignment: alignmentAnimation.value,
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 140),
-                          curve: Curves.easeOutCubic,
+                        alignment: currentAlignment,
+                        child: Container(
                           width: thumbWidth,
                           height: thumbHeight,
                           decoration: ShapeDecoration(

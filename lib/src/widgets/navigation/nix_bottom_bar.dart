@@ -1,11 +1,16 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:motor/motor.dart';
 
+import '../../theme/nix_geometry.dart';
+import '../../theme/nix_motion.dart';
 import '../../theme/nix_theme_data.dart';
+import '../common/nix_motion_widgets.dart';
 
 /// Position of a separate companion action widget relative to [NixBottomBar].
 enum NixBarActionPosition {
@@ -175,21 +180,111 @@ class NixBarActionButton extends StatefulWidget {
   State<NixBarActionButton> createState() => _NixBarActionButtonState();
 }
 
+class _FrostedStadiumSurface extends StatelessWidget {
+  const _FrostedStadiumSurface({
+    required this.isFrosted,
+    required this.blur,
+    required this.color,
+    required this.borderSide,
+    required this.elevation,
+    required this.isTransparent,
+    required this.dimAmount,
+    required this.dimColor,
+    required this.child,
+  });
+
+  final bool isFrosted;
+  final double blur;
+  final Color color;
+  final BorderSide borderSide;
+  final double elevation;
+  final bool isTransparent;
+  final double dimAmount;
+  final Color dimColor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget content = child;
+    if (dimAmount > 0) {
+      content = DecoratedBox(
+        decoration: BoxDecoration(color: dimColor),
+        child: content,
+      );
+    }
+
+    if (isFrosted) {
+      Widget surface = ClipRRect(
+        borderRadius: NixGeometry.pillBorderRadius,
+        clipBehavior: Clip.antiAlias,
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: color,
+              shape: StadiumBorder(side: borderSide),
+            ),
+            child: content,
+          ),
+        ),
+      );
+      if (elevation > 0) {
+        surface = Material(
+          color: Colors.transparent,
+          elevation: elevation,
+          shadowColor: Colors.black.withValues(alpha: 0.18),
+          shape: NixGeometry.stadiumBorder,
+          child: surface,
+        );
+      }
+      return surface;
+    }
+
+    return Material(
+      color: color,
+      elevation: elevation,
+      shadowColor: isTransparent
+          ? Colors.transparent
+          : Colors.black.withValues(alpha: 0.18),
+      shape: StadiumBorder(side: borderSide),
+      clipBehavior: Clip.antiAlias,
+      child: content,
+    );
+  }
+}
+
 class _NixBarActionButtonState extends State<NixBarActionButton> {
-  bool _isPressed = false;
+  final ValueNotifier<bool> _isPressedNotifier = ValueNotifier<bool>(false);
   bool _isHovered = false;
+
+  bool get _isInteractive => widget.onPressed != null || widget.onLongPress != null;
+
+  @override
+  void didUpdateWidget(covariant NixBarActionButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_isInteractive) {
+      _isHovered = false;
+      _isPressedNotifier.value = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _isPressedNotifier.dispose();
+    super.dispose();
+  }
 
   void _handleTapDown(TapDownDetails _) {
     if (widget.onPressed == null) return;
-    setState(() => _isPressed = true);
+    _isPressedNotifier.value = true;
   }
 
   void _handleTapUp(TapUpDetails _) {
-    setState(() => _isPressed = false);
+    _isPressedNotifier.value = false;
   }
 
   void _handleTapCancel() {
-    setState(() => _isPressed = false);
+    _isPressedNotifier.value = false;
   }
 
   void _handleTap() {
@@ -201,7 +296,7 @@ class _NixBarActionButtonState extends State<NixBarActionButton> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
+    final nixOverride = NixThemeData.maybeOverrideOf(context, theme);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
@@ -211,14 +306,14 @@ class _NixBarActionButtonState extends State<NixBarActionButton> {
     final isFrosted = effectiveBlur > 0.0;
 
     // Background color:
+    final baseSurface = nixOverride?.surfaceContainer ?? colors.surfaceContainer;
     Color bg;
     if (widget.backgroundColor != null) {
       bg = widget.backgroundColor!;
     } else if (isFrosted) {
-      final baseSurface = nixTheme.surfaceContainer ?? colors.surfaceContainer;
       bg = baseSurface.withValues(alpha: isDark ? 0.65 : 0.72);
     } else {
-      bg = nixTheme.surfaceContainer ?? colors.surfaceContainer;
+      bg = baseSurface;
     }
 
     final isTransparent = bg == Colors.transparent || bg.a == 0.0;
@@ -256,7 +351,7 @@ class _NixBarActionButtonState extends State<NixBarActionButton> {
 
     // Foreground color:
     final Color fg =
-        widget.foregroundColor ?? (nixTheme.primary ?? colors.primary);
+        widget.foregroundColor ?? (nixOverride?.primary ?? colors.primary);
 
     // Icon + Badge:
     Widget iconWidget = widget.icon;
@@ -310,55 +405,28 @@ class _NixBarActionButtonState extends State<NixBarActionButton> {
       );
     }
 
-    if (effectiveDimAmount > 0) {
-      content = DecoratedBox(
-        decoration: BoxDecoration(color: effectiveDimColor),
-        child: content,
-      );
-    }
-
     final surfaceColor = _isHovered
         ? bg.withValues(alpha: math.min(1.0, bg.a + 0.1))
         : bg;
 
-    Widget buttonSurface;
-    if (isFrosted) {
-      buttonSurface = ClipPath(
-        clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-        clipBehavior: Clip.antiAlias,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(
-            sigmaX: effectiveBlur,
-            sigmaY: effectiveBlur,
-          ),
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: surfaceColor,
-              shape: StadiumBorder(side: effectiveBorderSide),
-            ),
-            child: content,
-          ),
-        ),
-      );
-    } else {
-      buttonSurface = Material(
-        color: surfaceColor,
-        elevation: effectiveElevation,
-        shadowColor: isTransparent
-            ? Colors.transparent
-            : Colors.black.withValues(alpha: 0.18),
-        shape: StadiumBorder(side: effectiveBorderSide),
-        clipBehavior: Clip.antiAlias,
-        child: content,
-      );
-    }
+    final buttonSurface = _FrostedStadiumSurface(
+      isFrosted: isFrosted,
+      blur: effectiveBlur,
+      color: surfaceColor,
+      borderSide: effectiveBorderSide,
+      elevation: effectiveElevation,
+      isTransparent: isTransparent,
+      dimAmount: effectiveDimAmount,
+      dimColor: effectiveDimColor,
+      child: content,
+    );
 
     Widget result = MouseRegion(
-      cursor: widget.onPressed != null
+      cursor: _isInteractive
           ? SystemMouseCursors.click
           : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: _isInteractive ? (_) => setState(() => _isHovered = true) : null,
+      onExit: _isInteractive ? (_) => setState(() => _isHovered = false) : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: _handleTapDown,
@@ -366,11 +434,16 @@ class _NixBarActionButtonState extends State<NixBarActionButton> {
         onTapCancel: _handleTapCancel,
         onTap: _handleTap,
         onLongPress: widget.onLongPress,
-        child: AnimatedScale(
-          scale: _isPressed ? 0.93 : (_isHovered ? 1.04 : 1.0),
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _isPressedNotifier,
           child: buttonSurface,
+          builder: (context, isPressed, child) {
+            return NixMotionScale(
+              scale: isPressed ? 0.93 : (_isHovered ? 1.04 : 1.0),
+              motion: NixMotion.shapeMorph,
+              child: child,
+            );
+          },
         ),
       ),
     );
@@ -436,7 +509,8 @@ class NixBottomBar extends StatefulWidget {
       vertical: 6.0,
     ),
     this.animationDuration = const Duration(milliseconds: 250),
-    this.animationCurve = Curves.easeOutCubic,
+    this.animationCurve = NixMotion.standardCurve,
+    this.motion,
     this.mainAxisSize = MainAxisSize.min,
     this.alignment = Alignment.bottomCenter,
     this.style = NixBottomBarStyle.standard,
@@ -492,7 +566,8 @@ class NixBottomBar extends StatefulWidget {
       vertical: 6.0,
     ),
     this.animationDuration = const Duration(milliseconds: 250),
-    this.animationCurve = Curves.easeOutCubic,
+    this.animationCurve = NixMotion.standardCurve,
+    this.motion,
     this.mainAxisSize = MainAxisSize.min,
     this.alignment = Alignment.bottomCenter,
   }) : style = NixBottomBarStyle.separated;
@@ -662,6 +737,9 @@ class NixBottomBar extends StatefulWidget {
   /// Animation curve for sliding transitions.
   final Curve animationCurve;
 
+  /// Optional `motor` motion override for the active pill indicator slide.
+  final Motion? motion;
+
   /// Main axis sizing of the bar row (`MainAxisSize.min` for compact pill, `MainAxisSize.max` for full-width).
   final MainAxisSize mainAxisSize;
 
@@ -682,94 +760,126 @@ class NixBottomBar extends StatefulWidget {
 class _NixBottomBarState extends State<NixBottomBar>
     with TickerProviderStateMixin {
   final GlobalKey _itemsContainerKey = GlobalKey();
-  late List<GlobalKey> _itemKeys;
 
-  late final AnimationController _indicatorController;
-  late final Animation<double> _indicatorAnimation;
-
-  late final AnimationController _hideController;
-  late final Animation<double> _hideAnimation;
-
-  double _indicatorPosition = 0.0;
-  double _fromPosition = 0.0;
-  double _toPosition = 0.0;
+  late final SingleMotionController _indicatorController;
+  late final BoundedSingleMotionController _hideController;
+  Motion _indicatorMotion = NixMotion.navIndicator;
 
   bool _isDragging = false;
   double _dragStartX = 0.0;
   double _dragStartPosition = 0.0;
   int? _dragActiveIndex;
+  int? _pendingTargetIndex;
   int? _lastHapticIndex;
   ScrollController? _scrollController;
   DateTime? _lastUnshrinkTime;
   bool get _effectiveShrink => widget.enableShrink && widget.shrinkOnScroll;
 
+  Motion _resolveIndicatorMotion() {
+    return NixMotion.resolve(
+      motion: widget.motion,
+      duration: widget.animationDuration == const Duration(milliseconds: 250)
+          ? null
+          : widget.animationDuration,
+      curve: widget.animationCurve == NixMotion.standardCurve
+          ? null
+          : widget.animationCurve,
+      fallback: NixMotion.navIndicator,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
-    _itemKeys = List.generate(widget.items.length, (_) => GlobalKey());
-    _indicatorPosition = widget.currentIndex.toDouble();
-    _fromPosition = _indicatorPosition;
-    _toPosition = _indicatorPosition;
+    _indicatorMotion = _resolveIndicatorMotion();
 
-    _indicatorController = AnimationController(
+    _indicatorController = SingleMotionController(
       vsync: this,
-      duration: widget.animationDuration,
-    );
-    _indicatorAnimation = CurvedAnimation(
-      parent: _indicatorController,
-      curve: widget.animationCurve,
-    )..addListener(_onIndicatorTick);
+      motion: _indicatorMotion,
+      initialValue: widget.currentIndex.toDouble(),
+      velocityTracking: const VelocityTracking.off(),
+    )..addStatusListener(_onIndicatorStatusChanged);
 
-    _hideController = AnimationController(
+    _hideController = BoundedSingleMotionController(
       vsync: this,
-      duration: const Duration(milliseconds: 250),
-    );
-    _hideAnimation = CurvedAnimation(
-      parent: _hideController,
-      curve: Curves.easeInOutCubic,
+      motion: NixMotion.smooth,
+      initialValue: 0.0,
+      lowerBound: 0.0,
+      upperBound: 1.0,
+      velocityTracking: const VelocityTracking.off(),
     );
 
     _updateScrollController();
   }
 
-  void _onIndicatorTick() {
-    setState(() {
-      _indicatorPosition =
-          ui.lerpDouble(
-            _fromPosition,
-            _toPosition,
-            _indicatorAnimation.value,
-          ) ??
-          _toPosition;
-    });
+  void _onIndicatorStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.completed ||
+        status == AnimationStatus.dismissed) {
+      if (!_isDragging &&
+          _pendingTargetIndex != null &&
+          mounted &&
+          _pendingTargetIndex != widget.currentIndex) {
+        // Parent ignored onTap and kept currentIndex: cleanly clear pending flag
+        setState(() => _pendingTargetIndex = null);
+      } else {
+        _pendingTargetIndex = null;
+      }
+    }
   }
 
   @override
   void didUpdateWidget(covariant NixBottomBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.items.length != widget.items.length) {
-      _itemKeys = List.generate(widget.items.length, (_) => GlobalKey());
-      final maxPos = (widget.items.length - 1).toDouble();
-      if (_indicatorPosition > maxPos) {
-        _indicatorPosition = maxPos.clamp(0.0, double.infinity);
+
+    if (widget.motion != oldWidget.motion ||
+        widget.animationDuration != oldWidget.animationDuration ||
+        widget.animationCurve != oldWidget.animationCurve) {
+      final nextMotion = _resolveIndicatorMotion();
+      if (_indicatorMotion != nextMotion) {
+        _indicatorMotion = nextMotion;
+        _indicatorController.motion = nextMotion;
       }
     }
 
-    if (oldWidget.currentIndex != widget.currentIndex) {
-      if (!_isDragging) {
-        _animateTo(widget.currentIndex.toDouble());
+    if (oldWidget.items.length != widget.items.length &&
+        widget.items.isNotEmpty) {
+      final maxPos = (widget.items.length - 1).toDouble();
+      if (_indicatorController.value > maxPos) {
+        _indicatorController.value = maxPos.clamp(0.0, double.infinity);
       }
+      _pendingTargetIndex = null;
+    }
+
+    if (oldWidget.currentIndex != widget.currentIndex && !_isDragging) {
+      final target = widget.currentIndex.toDouble();
+      final bool alreadyAnimatingToTarget =
+          _pendingTargetIndex == widget.currentIndex &&
+          _indicatorController.isAnimating;
+      _pendingTargetIndex = null;
+      if (!alreadyAnimatingToTarget) {
+        _animateTo(target);
+      }
+    } else if (_pendingTargetIndex == widget.currentIndex) {
+      _pendingTargetIndex = null;
     }
 
     if (oldWidget.scrollController != widget.scrollController) {
       _scrollController?.removeListener(_onScroll);
       _updateScrollController();
     }
+
+    if (widget.scrollController == null ||
+        (!widget.hideOnScroll && !_effectiveShrink)) {
+      if (_hideController.value != 0.0) {
+        _hideController.value = 0.0;
+      }
+    }
   }
 
   @override
   void dispose() {
     _scrollController?.removeListener(_onScroll);
+    _indicatorController.removeStatusListener(_onIndicatorStatusChanged);
     _indicatorController.dispose();
     _hideController.dispose();
     super.dispose();
@@ -811,7 +921,9 @@ class _NixBottomBarState extends State<NixBottomBar>
   }
 
   void _onScroll() {
-    if (_scrollController == null || !_scrollController!.hasClients) return;
+    if (_scrollController == null || _scrollController!.positions.length != 1) {
+      return;
+    }
     if (_lastUnshrinkTime != null &&
         DateTime.now().difference(_lastUnshrinkTime!) <
             const Duration(milliseconds: 500)) {
@@ -834,18 +946,20 @@ class _NixBottomBarState extends State<NixBottomBar>
     }
   }
 
-  void _animateTo(double targetPosition) {
-    _fromPosition = _indicatorPosition;
-    _toPosition = targetPosition;
-
-    _indicatorController.duration = widget.animationDuration;
-    _indicatorController.reset();
-    _indicatorController.forward();
+  void _animateTo(double targetPosition, {double? withVelocity}) {
+    if ((_indicatorController.value - targetPosition).abs() <= 0.0001 &&
+        !_indicatorController.isAnimating) {
+      return;
+    }
+    _indicatorController.animateTo(targetPosition, withVelocity: withVelocity);
   }
 
   void _handleItemTap(int index) {
     _unshrink();
     HapticFeedback.selectionClick();
+    if (_pendingTargetIndex != index) {
+      setState(() => _pendingTargetIndex = index);
+    }
     _animateTo(index.toDouble());
     if (index != widget.currentIndex) {
       widget.onTap(index);
@@ -865,25 +979,35 @@ class _NixBottomBarState extends State<NixBottomBar>
     _unshrink();
     if (widget.items.isEmpty) return;
     _isDragging = true;
-    _indicatorController.stop();
+    _indicatorController.stop(canceled: true);
     _dragStartX = details.localPosition.dx;
-    _dragStartPosition = _indicatorPosition;
-    _lastHapticIndex = _indicatorPosition.round();
+    _dragStartPosition = _indicatorController.value;
+    _lastHapticIndex = _dragStartPosition.round();
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
     if (!_isDragging || widget.items.isEmpty) return;
     final box =
-        _itemsContainerKey.currentContext?.findRenderObject() as RenderBox?;
+        _itemsContainerKey.currentContext?.findRenderObject() as _RenderNixBar?;
     final totalWidth = (box != null && box.hasSize) ? box.size.width : 300.0;
-    final itemCount = widget.items.length;
-    final itemWidth = totalWidth / itemCount;
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    if (totalWidth <= 0.0) return;
 
+    final itemCount = widget.items.length;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final deltaX = details.localPosition.dx - _dragStartX;
-    final deltaPos = isRtl ? (-deltaX / itemWidth) : (deltaX / itemWidth);
     final maxPos = (itemCount - 1).toDouble();
-    final newPos = (_dragStartPosition + deltaPos).clamp(0.0, maxPos);
+
+    double newPos;
+    if (!widget.equalWidth && box != null && box._childRects.length == itemCount) {
+      final startCenter = box.centerXAt(_dragStartPosition);
+      final targetCenter = startCenter + deltaX;
+      newPos = box.positionFromCenterX(targetCenter).clamp(0.0, maxPos);
+    } else {
+      final itemWidth = totalWidth / itemCount;
+      if (itemWidth <= 0.0) return;
+      final deltaPos = isRtl ? (-deltaX / itemWidth) : (deltaX / itemWidth);
+      newPos = (_dragStartPosition + deltaPos).clamp(0.0, maxPos);
+    }
 
     final closestIndex = newPos.round();
     if (closestIndex != _lastHapticIndex) {
@@ -891,10 +1015,12 @@ class _NixBottomBarState extends State<NixBottomBar>
       _lastHapticIndex = closestIndex;
     }
 
-    setState(() {
-      _indicatorPosition = newPos;
-      _dragActiveIndex = closestIndex;
-    });
+    _indicatorController.value = newPos;
+    if (_dragActiveIndex != closestIndex) {
+      setState(() {
+        _dragActiveIndex = closestIndex;
+      });
+    }
   }
 
   void _onDragEnd(DragEndDetails details) {
@@ -903,24 +1029,36 @@ class _NixBottomBarState extends State<NixBottomBar>
     final itemCount = widget.items.length;
     if (itemCount == 0) return;
 
-    int targetIndex = _indicatorPosition.round();
+    final currentPos = _indicatorController.value;
+    int targetIndex = currentPos.round().clamp(0, itemCount - 1);
     final velocity = details.primaryVelocity;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
 
     if (velocity != null && velocity.abs() > 300) {
       final forward = isRtl ? velocity < 0 : velocity > 0;
       if (forward && targetIndex < itemCount - 1) {
-        targetIndex = (_indicatorPosition.floor() + 1).clamp(0, itemCount - 1);
+        targetIndex = (currentPos.floor() + 1).clamp(0, itemCount - 1);
       } else if (!forward && targetIndex > 0) {
-        targetIndex = (_indicatorPosition.ceil() - 1).clamp(0, itemCount - 1);
+        targetIndex = (currentPos.ceil() - 1).clamp(0, itemCount - 1);
       }
     }
 
-    setState(() {
-      _dragActiveIndex = null;
-    });
+    if (_dragActiveIndex != null) {
+      setState(() {
+        _dragActiveIndex = null;
+      });
+    }
 
-    _animateTo(targetIndex.toDouble());
+    final box =
+        _itemsContainerKey.currentContext?.findRenderObject() as RenderBox?;
+    final totalWidth = (box != null && box.hasSize) ? box.size.width : 300.0;
+    final avgItemWidth = totalWidth > 0 ? totalWidth / itemCount : 60.0;
+    final double? itemVelocity = velocity != null && avgItemWidth > 0
+        ? ((isRtl ? -velocity : velocity) / avgItemWidth).clamp(-24.0, 24.0)
+        : null;
+
+    _pendingTargetIndex = targetIndex;
+    _animateTo(targetIndex.toDouble(), withVelocity: itemVelocity);
     if (targetIndex != widget.currentIndex) {
       widget.onTap(targetIndex);
     }
@@ -928,16 +1066,19 @@ class _NixBottomBarState extends State<NixBottomBar>
 
   void _onDragCancel() {
     _isDragging = false;
-    setState(() {
-      _dragActiveIndex = null;
-    });
+    if (_dragActiveIndex != null) {
+      setState(() {
+        _dragActiveIndex = null;
+      });
+    }
+    _pendingTargetIndex = widget.currentIndex;
     _animateTo(widget.currentIndex.toDouble());
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
+    final nixOverride = NixThemeData.maybeOverrideOf(context, theme);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
@@ -947,14 +1088,14 @@ class _NixBottomBarState extends State<NixBottomBar>
     final isFrosted = effectiveBlur > 0.0;
 
     // Background color resolution:
+    final baseSurface = nixOverride?.surfaceContainer ?? colors.surfaceContainer;
     final Color bg;
     if (widget.backgroundColor != null) {
       bg = widget.backgroundColor!;
     } else if (isFrosted) {
-      final baseSurface = nixTheme.surfaceContainer ?? colors.surfaceContainer;
       bg = baseSurface.withValues(alpha: isDark ? 0.65 : 0.72);
     } else {
-      bg = nixTheme.surfaceContainer ?? colors.surfaceContainer;
+      bg = baseSurface;
     }
 
     final isTransparent = bg == Colors.transparent || bg.a == 0.0;
@@ -990,13 +1131,12 @@ class _NixBottomBarState extends State<NixBottomBar>
       effectiveBorderSide = BorderSide.none;
     }
 
-    final activeFg =
-        widget.selectedItemColor ?? (nixTheme.primary ?? colors.primary);
+    final resolvedPrimary = nixOverride?.primary ?? colors.primary;
+    final activeFg = widget.selectedItemColor ?? resolvedPrimary;
     final inactiveFg = widget.unselectedItemColor ?? colors.onSurfaceVariant;
 
     // Adaptive Indicator Transparency:
-    final baseIndColor =
-        widget.indicatorColor ?? (nixTheme.primary ?? colors.primary);
+    final baseIndColor = widget.indicatorColor ?? resolvedPrimary;
     Color indBg;
     if (widget.indicatorColor != null && !widget.adaptIndicatorTransparency) {
       indBg = widget.indicatorColor!;
@@ -1017,15 +1157,20 @@ class _NixBottomBarState extends State<NixBottomBar>
       indBg = baseIndColor.withValues(alpha: adaptedAlpha);
     } else {
       // Standard opaque bar default
-      indBg =
-          widget.indicatorColor ??
-          (nixTheme.primary?.withValues(alpha: 0.16) ??
-              colors.primary.withValues(alpha: 0.16));
+      indBg = widget.indicatorColor ?? resolvedPrimary.withValues(alpha: 0.16);
     }
 
-    final effectiveActiveIndex = _isDragging
-        ? (_dragActiveIndex ?? _indicatorPosition.round())
-        : _indicatorPosition.round();
+    final effectiveActiveIndex = widget.items.isEmpty
+        ? -1
+        : (_isDragging
+              ? (_dragActiveIndex ?? _indicatorController.value.round()).clamp(
+                  0,
+                  widget.items.length - 1,
+                )
+              : (_pendingTargetIndex ?? widget.currentIndex).clamp(
+                  0,
+                  widget.items.length - 1,
+                ));
 
     final effectiveMainAxisSize =
         widget.style == NixBottomBarStyle.separated &&
@@ -1034,28 +1179,30 @@ class _NixBottomBarState extends State<NixBottomBar>
         : widget.mainAxisSize;
 
     // 1. Navigation items layout with integrated sliding indicator:
-    Widget itemsSection = _NixBarLayout(
-      key: _itemsContainerKey,
-      mainAxisSize: effectiveMainAxisSize,
-      equalWidth: widget.equalWidth,
-      indicatorPosition: _indicatorPosition,
-      indicatorColor: indBg,
-      itemWidth: widget.itemWidth,
-      barHeight: widget.height,
-      children: [
-        for (int i = 0; i < widget.items.length; i++)
-          KeyedSubtree(
-            key: _itemKeys[i],
-            child: _buildItem(
-              index: i,
-              item: widget.items[i],
-              isSelected: i == effectiveActiveIndex,
-              activeColor: activeFg,
-              inactiveColor: inactiveFg,
-              onTap: () => _handleItemTap(i),
+    Widget itemsSection = RepaintBoundary(
+      child: _NixBarLayout(
+        key: _itemsContainerKey,
+        mainAxisSize: effectiveMainAxisSize,
+        equalWidth: widget.equalWidth,
+        indicatorListenable: _indicatorController,
+        indicatorColor: indBg,
+        itemWidth: widget.itemWidth,
+        barHeight: widget.height,
+        children: [
+          for (int i = 0; i < widget.items.length; i++)
+            KeyedSubtree(
+              key: ValueKey<int>(i),
+              child: _buildItem(
+                index: i,
+                item: widget.items[i],
+                isSelected: i == effectiveActiveIndex,
+                activeColor: activeFg,
+                inactiveColor: inactiveFg,
+                onTap: () => _handleItemTap(i),
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
 
     if (widget.enableGestureSliding) {
@@ -1070,54 +1217,17 @@ class _NixBottomBarState extends State<NixBottomBar>
     }
 
     // 2. The main navigation bar stadium pill:
-    Widget pillContent = Padding(padding: widget.padding, child: itemsSection);
-    if (effectiveDimAmount > 0) {
-      pillContent = DecoratedBox(
-        decoration: BoxDecoration(color: effectiveDimColor),
-        child: pillContent,
-      );
-    }
-
-    Widget navBarPill;
-    if (isFrosted) {
-      navBarPill = ClipPath(
-        clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-        clipBehavior: Clip.antiAlias,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(
-            sigmaX: effectiveBlur,
-            sigmaY: effectiveBlur,
-          ),
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: bg,
-              shape: StadiumBorder(side: effectiveBorderSide),
-            ),
-            child: pillContent,
-          ),
-        ),
-      );
-      if (effectiveElevation > 0) {
-        navBarPill = Material(
-          color: Colors.transparent,
-          elevation: effectiveElevation,
-          shadowColor: Colors.black.withValues(alpha: 0.18),
-          shape: const StadiumBorder(),
-          child: navBarPill,
-        );
-      }
-    } else {
-      navBarPill = Material(
-        color: bg,
-        elevation: effectiveElevation,
-        shadowColor: isTransparent
-            ? Colors.transparent
-            : Colors.black.withValues(alpha: 0.18),
-        shape: StadiumBorder(side: effectiveBorderSide),
-        clipBehavior: Clip.antiAlias,
-        child: pillContent,
-      );
-    }
+    final Widget navBarPill = _FrostedStadiumSurface(
+      isFrosted: isFrosted,
+      blur: effectiveBlur,
+      color: bg,
+      borderSide: effectiveBorderSide,
+      elevation: effectiveElevation,
+      isTransparent: isTransparent,
+      dimAmount: effectiveDimAmount,
+      dimColor: effectiveDimColor,
+      child: Padding(padding: widget.padding, child: itemsSection),
+    );
 
     // 3. Resolve separate companion side actions (beside the navigation bar on left or right):
     Widget? leftAction = widget.leading;
@@ -1140,7 +1250,6 @@ class _NixBottomBarState extends State<NixBottomBar>
         effectiveBorderSide: effectiveBorderSide,
         effectiveDimColor: effectiveDimColor,
         effectiveDimAmount: effectiveDimAmount,
-        isDark: isDark,
       );
     }
 
@@ -1153,7 +1262,6 @@ class _NixBottomBarState extends State<NixBottomBar>
         effectiveBorderSide: effectiveBorderSide,
         effectiveDimColor: effectiveDimColor,
         effectiveDimAmount: effectiveDimAmount,
-        isDark: isDark,
       );
     }
 
@@ -1218,22 +1326,20 @@ class _NixBottomBarState extends State<NixBottomBar>
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            if (leftAction != null) ...[
+            if (leftAction != null)
               Padding(
                 padding: EdgeInsets.only(right: widget.actionSpacing),
                 child: leftAction,
               ),
-            ],
             if (widget.mainAxisSize == MainAxisSize.max)
               Expanded(child: navBarPill)
             else
               Flexible(fit: FlexFit.loose, child: navBarPill),
-            if (rightAction != null) ...[
+            if (rightAction != null)
               Padding(
                 padding: EdgeInsets.only(left: widget.actionSpacing),
                 child: rightAction,
               ),
-            ],
           ],
         );
       }
@@ -1259,46 +1365,51 @@ class _NixBottomBarState extends State<NixBottomBar>
     // 6. Scroll to hide & shrink animations:
     if (widget.scrollController != null &&
         (widget.hideOnScroll || _effectiveShrink)) {
+      final reducedMargin = _effectiveShrink
+          ? _getReducedMargin(widget.margin, 0.65)
+          : widget.margin;
+
       return AnimatedBuilder(
-        animation: _hideAnimation,
+        animation: _hideController,
+        child: RepaintBoundary(child: fullBar),
         builder: (context, child) {
-          final t = _hideAnimation.value;
-          if (t == 1.0 && widget.hideOnScroll) {
-            return const SizedBox.shrink();
-          }
+          final t = _hideController.value.clamp(0.0, 1.0);
+          final bool offstage = t == 1.0 && widget.hideOnScroll;
 
           final minScale = widget.shrinkScale.clamp(0.5, 1.0);
           final scale = _effectiveShrink ? (1.0 - ((1.0 - minScale) * t)) : 1.0;
           final translateY = widget.hideOnScroll ? (120.0 * t) : 0.0;
           final opacity = widget.hideOnScroll ? (1.0 - t).clamp(0.0, 1.0) : 1.0;
 
-          final reducedMargin = _effectiveShrink
-              ? _getReducedMargin(widget.margin, 0.65)
+          final currentMargin = _effectiveShrink
+              ? (EdgeInsetsGeometry.lerp(widget.margin, reducedMargin, t) ??
+                    widget.margin)
               : widget.margin;
-          final currentMargin =
-              EdgeInsetsGeometry.lerp(widget.margin, reducedMargin, t) ??
-              widget.margin;
 
-          return SafeArea(
-            bottom: true,
-            child: Align(
-              alignment: widget.alignment,
-              heightFactor: 1.0,
-              child: Padding(
-                padding: currentMargin,
-                child: Transform.translate(
-                  offset: Offset(0, translateY),
-                  child: Transform.scale(
-                    scale: scale,
-                    alignment: Alignment.bottomCenter,
-                    child: Opacity(opacity: opacity, child: child),
+          return Offstage(
+            offstage: offstage,
+            child: SafeArea(
+              bottom: true,
+              child: Align(
+                alignment: widget.alignment,
+                heightFactor: 1.0,
+                child: Padding(
+                  padding: currentMargin,
+                  child: Transform.translate(
+                    offset: Offset(0, translateY),
+                    child: Transform.scale(
+                      scale: scale,
+                      alignment: Alignment.bottomCenter,
+                      child: opacity < 1.0
+                          ? Opacity(opacity: opacity, child: child)
+                          : child,
+                    ),
                   ),
                 ),
               ),
             ),
           );
         },
-        child: fullBar,
       );
     }
 
@@ -1320,7 +1431,6 @@ class _NixBottomBarState extends State<NixBottomBar>
     required BorderSide effectiveBorderSide,
     required Color effectiveDimColor,
     required double effectiveDimAmount,
-    required bool isDark,
   }) {
     if (actionWidget is NixBarActionButton) {
       return actionWidget;
@@ -1342,49 +1452,24 @@ class _NixBottomBarState extends State<NixBottomBar>
         ? BorderSide(color: widget.actionBorderColor!)
         : effectiveBorderSide;
 
-    Widget content = actionWidget;
-    if (effectiveDimAmount > 0) {
-      content = DecoratedBox(
-        decoration: BoxDecoration(color: effectiveDimColor),
-        child: content,
+    if ((isFrosted && effectiveBlur > 0) ||
+        actionBg.a < 1.0 ||
+        actionBorder != BorderSide.none ||
+        effectiveDimAmount > 0) {
+      return _FrostedStadiumSurface(
+        isFrosted: isFrosted && effectiveBlur > 0,
+        blur: effectiveBlur,
+        color: actionBg,
+        borderSide: actionBorder,
+        elevation: 0.0,
+        isTransparent: actionBg.a == 0.0,
+        dimAmount: effectiveDimAmount,
+        dimColor: effectiveDimColor,
+        child: actionWidget,
       );
     }
 
-    if (isFrosted && effectiveBlur > 0) {
-      return ClipPath(
-        clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-        clipBehavior: Clip.antiAlias,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(
-            sigmaX: effectiveBlur,
-            sigmaY: effectiveBlur,
-          ),
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: actionBg,
-              shape: StadiumBorder(side: actionBorder),
-            ),
-            child: content,
-          ),
-        ),
-      );
-    }
-
-    if (actionBg.a < 1.0 || actionBorder != BorderSide.none) {
-      return ClipPath(
-        clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-        clipBehavior: Clip.antiAlias,
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            color: actionBg,
-            shape: StadiumBorder(side: actionBorder),
-          ),
-          child: content,
-        ),
-      );
-    }
-
-    return content;
+    return actionWidget;
   }
 
   Widget _buildItem({
@@ -1400,6 +1485,16 @@ class _NixBottomBarState extends State<NixBottomBar>
 
     Widget content;
     if (item.child != null) {
+      Widget customChild = item.child!;
+      if (item.badge != null) {
+        customChild = Stack(
+          clipBehavior: Clip.none,
+          children: [
+            customChild,
+            Positioned(top: -3, right: -6, child: item.badge!),
+          ],
+        );
+      }
       content = DefaultTextStyle(
         style: TextStyle(
           color: fg,
@@ -1408,7 +1503,7 @@ class _NixBottomBarState extends State<NixBottomBar>
         ),
         child: IconTheme(
           data: IconThemeData(color: fg, size: 22.0),
-          child: item.child!,
+          child: customChild,
         ),
       );
     } else {
@@ -1548,7 +1643,7 @@ class _NixBarLayout extends MultiChildRenderObjectWidget {
     required super.children,
     required this.mainAxisSize,
     required this.equalWidth,
-    required this.indicatorPosition,
+    required this.indicatorListenable,
     required this.indicatorColor,
     this.itemWidth,
     this.barHeight,
@@ -1556,7 +1651,7 @@ class _NixBarLayout extends MultiChildRenderObjectWidget {
 
   final MainAxisSize mainAxisSize;
   final bool equalWidth;
-  final double indicatorPosition;
+  final ValueListenable<double> indicatorListenable;
   final Color indicatorColor;
   final double? itemWidth;
   final double? barHeight;
@@ -1566,7 +1661,7 @@ class _NixBarLayout extends MultiChildRenderObjectWidget {
     return _RenderNixBar(
       mainAxisSize: mainAxisSize,
       equalWidth: equalWidth,
-      indicatorPosition: indicatorPosition,
+      indicatorListenable: indicatorListenable,
       indicatorColor: indicatorColor,
       itemWidth: itemWidth,
       barHeight: barHeight,
@@ -1579,7 +1674,7 @@ class _NixBarLayout extends MultiChildRenderObjectWidget {
     renderObject
       ..mainAxisSize = mainAxisSize
       ..equalWidth = equalWidth
-      ..indicatorPosition = indicatorPosition
+      ..indicatorListenable = indicatorListenable
       ..indicatorColor = indicatorColor
       ..itemWidth = itemWidth
       ..barHeight = barHeight
@@ -1597,11 +1692,13 @@ class _RenderNixBar extends RenderBox
     required this._mainAxisSize,
     this._itemWidth,
     required this._equalWidth,
-    required this._indicatorPosition,
+    required this._indicatorListenable,
     required this._indicatorColor,
     this._barHeight,
     required this._textDirection,
   });
+
+  final Paint _indicatorPaint = Paint()..style = PaintingStyle.fill;
 
   MainAxisSize get mainAxisSize => _mainAxisSize;
   MainAxisSize _mainAxisSize;
@@ -1627,11 +1724,17 @@ class _RenderNixBar extends RenderBox
     markNeedsLayout();
   }
 
-  double get indicatorPosition => _indicatorPosition;
-  double _indicatorPosition;
-  set indicatorPosition(double value) {
-    if (_indicatorPosition == value) return;
-    _indicatorPosition = value;
+  ValueListenable<double> get indicatorListenable => _indicatorListenable;
+  ValueListenable<double> _indicatorListenable;
+  set indicatorListenable(ValueListenable<double> value) {
+    if (_indicatorListenable == value) return;
+    if (attached) {
+      _indicatorListenable.removeListener(markNeedsPaint);
+    }
+    _indicatorListenable = value;
+    if (attached) {
+      _indicatorListenable.addListener(markNeedsPaint);
+    }
     markNeedsPaint();
   }
 
@@ -1660,6 +1763,53 @@ class _RenderNixBar extends RenderBox
   }
 
   final List<Rect> _childRects = [];
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _indicatorListenable.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _indicatorListenable.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  double centerXAt(double position) {
+    if (_childRects.isEmpty) return 0.0;
+    final clamped = position.clamp(0.0, (_childRects.length - 1).toDouble());
+    final idxA = clamped.floor();
+    final idxB = clamped.ceil();
+    final t = clamped - idxA;
+    final rA = _childRects[idxA];
+    final rB = _childRects[idxB];
+    return ui.lerpDouble(rA.center.dx, rB.center.dx, t) ?? rA.center.dx;
+  }
+
+  double positionFromCenterX(double targetX) {
+    if (_childRects.length <= 1) return 0.0;
+    for (int i = 0; i < _childRects.length - 1; i++) {
+      final c0 = _childRects[i].center.dx;
+      final c1 = _childRects[i + 1].center.dx;
+      final bool between = _textDirection == TextDirection.rtl
+          ? (targetX <= c0 && targetX >= c1)
+          : (targetX >= c0 && targetX <= c1);
+      if (between) {
+        final span = (c1 - c0).abs();
+        if (span <= 0.001) return i.toDouble();
+        return i + ((targetX - c0).abs() / span);
+      }
+    }
+    final firstC = _childRects.first.center.dx;
+    final lastC = _childRects.last.center.dx;
+    if (_textDirection == TextDirection.rtl) {
+      return targetX >= firstC ? 0.0 : (_childRects.length - 1).toDouble();
+    }
+    return targetX <= firstC
+        ? 0.0
+        : (targetX >= lastC ? (_childRects.length - 1).toDouble() : 0.0);
+  }
 
   @override
   void setupParentData(RenderBox child) {
@@ -1748,10 +1898,7 @@ class _RenderNixBar extends RenderBox
     return maxMaxH;
   }
 
-  @override
-  Size computeDryLayout(BoxConstraints constraints) {
-    if (childCount == 0) return constraints.constrain(Size.zero);
-
+  double _computeBarHeight(BoxConstraints constraints) {
     double maxHeight = _barHeight ?? 0.0;
     if (_barHeight == null) {
       RenderBox? child = firstChild;
@@ -1766,53 +1913,69 @@ class _RenderNixBar extends RenderBox
       maxHeight = math.max(maxHeight, constraints.minHeight);
       maxHeight = math.max(maxHeight, 40.0);
     }
+    return maxHeight;
+  }
 
-    if (_equalWidth) {
-      double childWidth;
-      if (_itemWidth != null) {
-        childWidth = _itemWidth!;
-      } else if (constraints.hasBoundedWidth &&
-          _mainAxisSize == MainAxisSize.max) {
-        childWidth = constraints.maxWidth / childCount;
-      } else {
-        double maxIntrinsic = constraints.hasBoundedWidth
-            ? (constraints.minWidth / childCount)
-            : 0.0;
-        RenderBox? child = firstChild;
-        while (child != null) {
-          final w = child.getMaxIntrinsicWidth(maxHeight);
-          if (w.isFinite && w > maxIntrinsic) maxIntrinsic = w;
-          child = (child.parentData! as _NixBarParentData).nextSibling;
-        }
-        if (maxIntrinsic < 56.0) maxIntrinsic = 56.0;
-        if (constraints.hasBoundedWidth) {
-          childWidth = math.min(
-            maxIntrinsic,
-            constraints.maxWidth / childCount,
-          );
-        } else {
-          childWidth = maxIntrinsic;
-        }
-      }
-      childWidth = math.max(0.0, childWidth);
-      return constraints.constrain(Size(childWidth * childCount, maxHeight));
+  double _computeEqualChildWidth(
+    BoxConstraints constraints,
+    double maxHeight,
+  ) {
+    double childWidth;
+    if (_itemWidth != null) {
+      childWidth = _itemWidth!;
+    } else if (constraints.hasBoundedWidth &&
+        _mainAxisSize == MainAxisSize.max) {
+      childWidth = constraints.maxWidth / childCount;
     } else {
-      double totalWidth = 0.0;
+      double maxIntrinsic = constraints.minWidth / childCount;
       RenderBox? child = firstChild;
       while (child != null) {
-        final childSize = child.getDryLayout(
-          BoxConstraints(
-            minWidth: 0.0,
-            maxWidth: constraints.maxWidth,
-            minHeight: maxHeight,
-            maxHeight: maxHeight,
-          ),
-        );
-        totalWidth += childSize.width;
+        final w = child.getMaxIntrinsicWidth(maxHeight);
+        if (w.isFinite && w > maxIntrinsic) maxIntrinsic = w;
         child = (child.parentData! as _NixBarParentData).nextSibling;
       }
-      return constraints.constrain(Size(totalWidth, maxHeight));
+      if (maxIntrinsic < 56.0) maxIntrinsic = 56.0;
+      if (constraints.hasBoundedWidth) {
+        childWidth = math.min(
+          maxIntrinsic,
+          constraints.maxWidth / childCount,
+        );
+      } else {
+        childWidth = maxIntrinsic;
+      }
     }
+    childWidth = math.max(childWidth, constraints.minWidth / childCount);
+    return math.max(0.0, childWidth);
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    if (childCount == 0) return constraints.constrain(Size.zero);
+
+    final maxHeight = _computeBarHeight(constraints);
+    if (_equalWidth) {
+      final childWidth = _computeEqualChildWidth(constraints, maxHeight);
+      return constraints.constrain(Size(childWidth * childCount, maxHeight));
+    }
+
+    double totalWidth = 0.0;
+    RenderBox? child = firstChild;
+    while (child != null) {
+      final double remaining = constraints.hasBoundedWidth
+          ? math.max(0.0, constraints.maxWidth - totalWidth)
+          : double.infinity;
+      final childSize = child.getDryLayout(
+        BoxConstraints(
+          minWidth: 0.0,
+          maxWidth: remaining,
+          minHeight: maxHeight,
+          maxHeight: maxHeight,
+        ),
+      );
+      totalWidth += childSize.width;
+      child = (child.parentData! as _NixBarParentData).nextSibling;
+    }
+    return constraints.constrain(Size(totalWidth, maxHeight));
   }
 
   @override
@@ -1823,50 +1986,10 @@ class _RenderNixBar extends RenderBox
       return;
     }
 
-    double maxHeight = _barHeight ?? 0.0;
-    if (_barHeight == null) {
-      RenderBox? child = firstChild;
-      while (child != null) {
-        final h = child.getMaxIntrinsicHeight(double.infinity);
-        if (h.isFinite && h > maxHeight) maxHeight = h;
-        child = (child.parentData! as _NixBarParentData).nextSibling;
-      }
-      if (constraints.hasBoundedHeight) {
-        maxHeight = math.min(maxHeight, constraints.maxHeight);
-      }
-      maxHeight = math.max(maxHeight, constraints.minHeight);
-      maxHeight = math.max(maxHeight, 40.0);
-    }
+    final maxHeight = _computeBarHeight(constraints);
 
     if (_equalWidth) {
-      double childWidth;
-      if (_itemWidth != null) {
-        childWidth = _itemWidth!;
-      } else if (constraints.hasBoundedWidth &&
-          _mainAxisSize == MainAxisSize.max) {
-        childWidth = constraints.maxWidth / childCount;
-      } else {
-        double maxIntrinsic = constraints.hasBoundedWidth
-            ? (constraints.minWidth / childCount)
-            : 0.0;
-        RenderBox? child = firstChild;
-        while (child != null) {
-          final w = child.getMaxIntrinsicWidth(maxHeight);
-          if (w.isFinite && w > maxIntrinsic) maxIntrinsic = w;
-          child = (child.parentData! as _NixBarParentData).nextSibling;
-        }
-        if (maxIntrinsic < 56.0) maxIntrinsic = 56.0;
-        if (constraints.hasBoundedWidth) {
-          childWidth = math.min(
-            maxIntrinsic,
-            constraints.maxWidth / childCount,
-          );
-        } else {
-          childWidth = maxIntrinsic;
-        }
-      }
-      childWidth = math.max(0.0, childWidth);
-
+      final childWidth = _computeEqualChildWidth(constraints, maxHeight);
       final childConstraints = BoxConstraints.tightFor(
         width: childWidth,
         height: maxHeight,
@@ -1881,30 +2004,29 @@ class _RenderNixBar extends RenderBox
       final totalW = childWidth * childCount;
       size = constraints.constrain(Size(totalW, maxHeight));
 
-      double start = 0.0;
-      if (_textDirection == TextDirection.rtl) {
-        start = size.width - childWidth;
-      }
+      final double slotWidth = size.width / childCount;
+      double start = _textDirection == TextDirection.rtl
+          ? size.width - slotWidth
+          : 0.0;
 
       child = firstChild;
       while (child != null) {
         final childParentData = child.parentData! as _NixBarParentData;
         childParentData.offset = Offset(start, 0.0);
-        _childRects.add(Rect.fromLTWH(start, 0.0, childWidth, maxHeight));
-        if (_textDirection == TextDirection.rtl) {
-          start -= childWidth;
-        } else {
-          start += childWidth;
-        }
+        _childRects.add(Rect.fromLTWH(start, 0.0, slotWidth, maxHeight));
+        start += _textDirection == TextDirection.rtl ? -slotWidth : slotWidth;
         child = childParentData.nextSibling;
       }
     } else {
       double totalWidth = 0.0;
       RenderBox? child = firstChild;
       while (child != null) {
+        final double remaining = constraints.hasBoundedWidth
+            ? math.max(0.0, constraints.maxWidth - totalWidth)
+            : double.infinity;
         final childConstraints = BoxConstraints(
           minWidth: 0.0,
-          maxWidth: constraints.maxWidth,
+          maxWidth: remaining,
           minHeight: maxHeight,
           maxHeight: maxHeight,
         );
@@ -1950,7 +2072,7 @@ class _RenderNixBar extends RenderBox
         _childRects.isNotEmpty &&
         size.height > 0) {
       Rect indRect;
-      final clampedPos = _indicatorPosition.clamp(
+      final clampedPos = _indicatorListenable.value.clamp(
         0.0,
         (childCount - 1).toDouble(),
       );
@@ -1986,10 +2108,8 @@ class _RenderNixBar extends RenderBox
         indRect,
         Radius.circular(size.height / 2),
       );
-      final paint = Paint()
-        ..color = _indicatorColor
-        ..style = PaintingStyle.fill;
-      context.canvas.drawRRect(rrect, paint);
+      _indicatorPaint.color = _indicatorColor;
+      context.canvas.drawRRect(rrect, _indicatorPaint);
     }
 
     defaultPaint(context, offset);

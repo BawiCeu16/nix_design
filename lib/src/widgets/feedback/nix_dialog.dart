@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:motor/motor.dart';
+
+import '../../theme/nix_motion.dart';
+import '../../theme/nix_theme.dart';
 import '../../theme/nix_theme_data.dart';
 
 /// A pill-styled modal dialog following Flutter's native [AlertDialog] ergonomics.
@@ -11,8 +15,12 @@ class NixDialog extends StatelessWidget {
     this.actions,
     this.backgroundColor,
     this.borderRadius,
-    this.padding = const EdgeInsets.all(24.0),
-    this.actionsPadding = const EdgeInsets.only(left: 24.0, right: 24.0, bottom: 20.0),
+    this.padding = const EdgeInsets.all(16.0),
+    this.actionsPadding = const EdgeInsets.only(
+      left: 16.0,
+      right: 16.0,
+      bottom: 16.0,
+    ),
   });
 
   /// Optional header icon positioned prominently at the top.
@@ -39,18 +47,24 @@ class NixDialog extends StatelessWidget {
   /// Padding around the action buttons.
   final EdgeInsetsGeometry actionsPadding;
 
+  static const BorderRadius _defaultBorderRadius = BorderRadius.all(
+    Radius.circular(28.0),
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
+    final nixTheme = NixThemeData.maybeOverrideOf(context);
     final colors = theme.colorScheme;
+    final accentColor = nixTheme?.primary ?? colors.primary;
 
-    final bg = backgroundColor ??
+    final bg =
+        backgroundColor ??
         (colors.brightness == Brightness.dark
             ? colors.surfaceContainerHigh
             : colors.surface);
 
-    final effectiveRadius = borderRadius ?? BorderRadius.circular(28.0);
+    final effectiveRadius = borderRadius ?? _defaultBorderRadius;
 
     return Dialog(
       backgroundColor: bg,
@@ -74,20 +88,21 @@ class NixDialog extends StatelessWidget {
                         width: 52.0,
                         height: 52.0,
                         decoration: ShapeDecoration(
-                          color: (nixTheme.primary ?? colors.primary).withValues(alpha: 0.12),
+                          color: accentColor.withValues(alpha: 0.12),
                           shape: const CircleBorder(),
                         ),
                         child: Center(
                           child: IconTheme(
                             data: IconThemeData(
-                              color: nixTheme.primary ?? colors.primary,
+                              color: accentColor,
                               size: 26.0,
                             ),
                             child: icon!,
                           ),
                         ),
                       ),
-                      const SizedBox(height: 16.0),
+                      if (title != null || content != null)
+                        const SizedBox(height: 12.0),
                     ],
                     if (title != null) ...[
                       DefaultTextStyle(
@@ -98,7 +113,7 @@ class NixDialog extends StatelessWidget {
                         textAlign: TextAlign.center,
                         child: title!,
                       ),
-                      const SizedBox(height: 10.0),
+                      if (content != null) const SizedBox(height: 6.0),
                     ],
                     if (content != null) ...[
                       DefaultTextStyle(
@@ -132,7 +147,7 @@ class NixDialog extends StatelessWidget {
   }
 }
 
-/// Displays a [NixDialog] with native [showDialog] semantics.
+/// Displays a [NixDialog] with Expressive spring open motion by default.
 Future<T?> showNixDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -141,13 +156,56 @@ Future<T?> showNixDialog<T>({
   String? barrierLabel,
   bool useRootNavigator = true,
   RouteSettings? routeSettings,
+  Motion? motion,
+  Duration transitionDuration = const Duration(milliseconds: 280),
 }) {
-  return showDialog<T>(
+  final capturedThemes = InheritedTheme.capture(
+    from: context,
+    to: Navigator.of(context, rootNavigator: useRootNavigator).context,
+  );
+  final capturedNixTheme = useRootNavigator
+      ? context.getInheritedWidgetOfExactType<NixTheme>()
+      : null;
+  final Curve openCurve = motion != null
+      ? NixMotionCurve(motion: motion, clamp: false)
+      : NixMotion.expressiveCurve;
+
+  return showGeneralDialog<T>(
     context: context,
-    builder: builder,
+    pageBuilder: (dialogContext, animation, secondaryAnimation) {
+      final Widget dialog = Builder(builder: builder);
+      final Widget themedDialog = capturedNixTheme == null
+          ? dialog
+          : NixTheme(data: capturedNixTheme.data, child: dialog);
+      return capturedThemes.wrap(themedDialog);
+    },
+    transitionBuilder: (context, animation, secondaryAnimation, child) {
+      final scaleAnimation = Tween<double>(begin: 0.86, end: 1.0).animate(
+        CurvedAnimation(
+          parent: animation,
+          curve: openCurve,
+          reverseCurve: NixMotion.standardCurve,
+        ),
+      );
+      final fadeAnimation = CurvedAnimation(
+        parent: animation,
+        curve: const Interval(0.0, 0.65, curve: NixMotion.standardCurve),
+        reverseCurve: NixMotion.standardCurve,
+      );
+      return FadeTransition(
+        opacity: fadeAnimation,
+        child: ScaleTransition(scale: scaleAnimation, child: child),
+      );
+    },
     barrierDismissible: barrierDismissible,
     barrierColor: barrierColor ?? Colors.black54,
-    barrierLabel: barrierLabel,
+    barrierLabel:
+        barrierLabel ??
+        Localizations.of<MaterialLocalizations>(
+          context,
+          MaterialLocalizations,
+        )?.modalBarrierDismissLabel,
+    transitionDuration: transitionDuration,
     useRootNavigator: useRootNavigator,
     routeSettings: routeSettings,
   );

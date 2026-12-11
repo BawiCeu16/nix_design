@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/nix_geometry.dart';
+
 /// A wrapper that applies native Flutter ripple and interaction to pill components
 /// without any scale, shrink, or size-altering animations.
 class NixPressable extends StatelessWidget {
@@ -10,6 +12,7 @@ class NixPressable extends StatelessWidget {
     this.onLongPress,
     this.shape = const StadiumBorder(),
     this.borderRadius,
+    this.clip = true,
     this.cursor,
     this.focusNode,
     this.autofocus = false,
@@ -20,6 +23,12 @@ class NixPressable extends StatelessWidget {
   final VoidCallback? onLongPress;
   final ShapeBorder shape;
   final BorderRadius? borderRadius;
+
+  /// Whether to wrap the [InkWell] in a clip widget.
+  ///
+  /// Set to `false` when the parent [Material] already clips to the same shape.
+  final bool clip;
+
   final MouseCursor? cursor;
   final FocusNode? focusNode;
   final bool autofocus;
@@ -39,6 +48,10 @@ class NixPressable extends StatelessWidget {
       child: child,
     );
 
+    if (!clip) {
+      return content;
+    }
+
     if (borderRadius != null) {
       return ClipRRect(
         borderRadius: borderRadius!,
@@ -46,8 +59,18 @@ class NixPressable extends StatelessWidget {
       );
     }
 
+    if (shape is StadiumBorder) {
+      return ClipRRect(
+        borderRadius: NixGeometry.pillBorderRadius,
+        child: content,
+      );
+    }
+
     return ClipPath(
-      clipper: ShapeBorderClipper(shape: shape),
+      clipper: ShapeBorderClipper(
+        shape: shape,
+        textDirection: Directionality.maybeOf(context),
+      ),
       child: content,
     );
   }

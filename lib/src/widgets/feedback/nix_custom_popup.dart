@@ -1,12 +1,13 @@
-/// Custom Popup Menu for the Nix Design System.
+/// Custom Popup Menu aliases for the Nix Design System.
 ///
-/// Exports [NixPopupMenu] and [NixPopupMenuItem] with support for dual gestures
-/// (tap and hold-drag-release) and dynamic segmented corner radii.
+/// Provides [NixCustomPopup] and [NixCustomPopupItem] as aliases for
+/// [NixPopupMenu] and [NixPopupMenuItem], and re-exports [NixPopupPosition]
+/// and [showNixPopupMenu].
 library;
 
-export 'nix_popup_menu.dart';
-
 import 'nix_popup_menu.dart';
+
+export 'nix_popup_menu.dart';
 
 /// Type alias for [NixPopupMenu] for custom popup usage.
 typedef NixCustomPopup<T> = NixPopupMenu<T>;

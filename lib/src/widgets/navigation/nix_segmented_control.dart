@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:motor/motor.dart';
 
 import '../../theme/nix_geometry.dart';
 import '../../theme/nix_theme_data.dart';
@@ -17,9 +18,9 @@ class NixSegment<T> {
   final Widget? child;
 }
 
-/// A stadium/pill segmented control with a sliding pill thumb.
+/// A stadium/pill segmented control with a `motor`-powered sliding pill thumb.
 ///
-/// Automatically follows app [ThemeData] and updates with buttery smooth motion.
+/// Automatically follows app [ThemeData] and updates with fluid spring motion.
 class NixSegmentedControl<T> extends StatelessWidget {
   const NixSegmentedControl({
     super.key,
@@ -32,6 +33,7 @@ class NixSegmentedControl<T> extends StatelessWidget {
     this.unselectedTextColor,
     this.height = 42.0,
     this.padding = const EdgeInsets.all(4.0),
+    this.motion,
   });
 
   /// The currently selected value.
@@ -61,10 +63,14 @@ class NixSegmentedControl<T> extends StatelessWidget {
   /// Padding around the track.
   final EdgeInsetsGeometry padding;
 
+  /// Optional `motor` motion override for the sliding thumb.
+  final Motion? motion;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nixTheme = NixThemeData.of(context);
+    final nixOverride = NixThemeData.maybeOverrideOf(context, theme);
     final colors = theme.colorScheme;
 
     final selectedIndex = items.indexWhere((item) => item.value == value);
@@ -72,7 +78,7 @@ class NixSegmentedControl<T> extends StatelessWidget {
 
     final trackBg =
         backgroundColor ??
-        (nixTheme.surfaceContainer ??
+        (nixOverride?.surfaceContainer ??
             colors.surfaceContainerHighest.withValues(alpha: 0.5));
     final sliderBg =
         thumbColor ??
@@ -80,8 +86,13 @@ class NixSegmentedControl<T> extends StatelessWidget {
             ? colors.surfaceContainerHigh
             : colors.surface);
 
-    final activeFg = selectedTextColor ?? (nixTheme.primary ?? colors.primary);
+    final activeFg =
+        selectedTextColor ?? (nixOverride?.primary ?? colors.primary);
     final inactiveFg = unselectedTextColor ?? colors.onSurfaceVariant;
+
+    final double targetAlignX = selectedIndex >= 0 && count > 1
+        ? (-1.0 + (2.0 * selectedIndex / (count - 1)))
+        : 0.0;
 
     return Container(
       height: height,
@@ -90,60 +101,47 @@ class NixSegmentedControl<T> extends StatelessWidget {
         color: trackBg,
         shape: NixGeometry.stadiumBorder,
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final totalWidth = constraints.maxWidth;
-          final segmentWidth = count > 0 ? totalWidth / count : 0.0;
-          final thumbOffset = selectedIndex >= 0
-              ? selectedIndex * segmentWidth
-              : 0.0;
-
-          return Stack(
-            children: [
-              // Sliding pill indicator
-              if (selectedIndex >= 0)
-                AnimatedPositioned(
-                  duration: nixTheme.animationDuration,
-                  curve: nixTheme.animationCurve,
-                  left: thumbOffset,
-                  top: 0,
-                  bottom: 0,
-                  width: segmentWidth,
-                  child: Container(
+      child: Stack(
+        children: [
+          if (selectedIndex >= 0 && count > 0)
+            Positioned.fill(
+              child: SingleMotionBuilder(
+                value: targetAlignX,
+                motion: motion ?? nixTheme.defaultMotion,
+                child: FractionallySizedBox(
+                  widthFactor: 1.0 / count,
+                  heightFactor: 1.0,
+                  child: DecoratedBox(
                     decoration: ShapeDecoration(
                       color: sliderBg,
                       shape: NixGeometry.stadiumBorder,
-                      shadows: [
-                        // BoxShadow(
-                        //   color: Colors.black.withValues(alpha: 0.08),
-                        //   blurRadius: 4,
-                        //   offset: const Offset(0, 1.5),
-                        // ),
-                      ],
                     ),
                   ),
                 ),
-
-              // Segment items row
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (int i = 0; i < items.length; i++) ...[
-                    Expanded(
-                      child: _SegmentItem(
-                        segment: items[i],
-                        isSelected: items[i].value == value,
-                        activeColor: activeFg,
-                        inactiveColor: inactiveFg,
-                        onTap: () => onChanged(items[i].value),
-                      ),
-                    ),
-                  ],
-                ],
+                builder: (context, alignX, child) {
+                  return Align(
+                    alignment: AlignmentDirectional(alignX, 0.0),
+                    child: child,
+                  );
+                },
               ),
+            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (int i = 0; i < count; i++)
+                Expanded(
+                  child: _SegmentItem(
+                    segment: items[i],
+                    isSelected: i == selectedIndex,
+                    activeColor: activeFg,
+                    inactiveColor: inactiveFg,
+                    onTap: () => onChanged(items[i].value),
+                  ),
+                ),
             ],
-          );
-        },
+          ),
+        ],
       ),
     );
   }

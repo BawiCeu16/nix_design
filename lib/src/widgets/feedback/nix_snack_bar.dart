@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:motor/motor.dart';
 
 import '../../theme/nix_geometry.dart';
+import '../../theme/nix_motion.dart';
 import '../../theme/nix_size.dart';
+import '../../theme/nix_theme.dart';
 import '../../theme/nix_theme_data.dart';
 import '../buttons/nix_button.dart';
 
@@ -22,13 +25,37 @@ class NixSnackBarController {
 
   OverlayEntry? _overlayEntry;
   _NixSnackBarWidgetState? _state;
+  bool _isDismissed = false;
 
   /// The underlying [OverlayEntry] displaying the snackbar.
   OverlayEntry? get overlayEntry => _overlayEntry;
 
   /// Dismisses this snackbar with its slide-out animation.
   void dismiss({bool immediately = false}) {
-    _state?.dismiss(immediately: immediately);
+    if (_isDismissed) return;
+    final state = _state;
+    if (state != null) {
+      state.dismiss(immediately: immediately);
+    } else if (immediately) {
+      _removeEntry();
+    }
+  }
+
+  void _removeEntry() {
+    if (_isDismissed) return;
+    _isDismissed = true;
+    final entry = _overlayEntry;
+    if (entry != null) {
+      if (entry.mounted) {
+        entry.remove();
+      }
+      entry.dispose();
+    }
+    _overlayEntry = null;
+    _state = null;
+    if (identical(NixSnackBar._activeController, this)) {
+      NixSnackBar._activeController = null;
+    }
   }
 }
 
@@ -37,7 +64,7 @@ class NixSnackBarController {
 class NixSnackBar {
   NixSnackBar._();
 
-  static _NixSnackBarWidgetState? _activeState;
+  static NixSnackBarController? _activeController;
 
   /// Shows a stadium/pill [NixSnackBar] floating over all layers with slide in and out animations.
   ///
@@ -64,6 +91,7 @@ class NixSnackBar {
     EdgeInsetsGeometry? margin,
     EdgeInsetsGeometry? padding,
     double elevation = 8.0,
+    Motion? motion,
     VoidCallback? onDismissed,
   }) {
     assert(
@@ -71,20 +99,25 @@ class NixSnackBar {
       'NixSnackBar must provide either message text or content widget',
     );
 
-    // Smoothly dismiss any currently visible snackbar
-    _activeState?.dismiss(immediately: true);
-    _activeState = null;
+    // Immediately tear down any active snackbar synchronously before inserting.
+    final previous = _activeController;
+    _activeController = null;
+    previous?.dismiss(immediately: true);
 
     final overlay =
         Overlay.maybeOf(context, rootOverlay: true) ?? Overlay.of(context);
-    late final OverlayEntry overlayEntry;
+    final capturedThemes = InheritedTheme.capture(
+      from: context,
+      to: overlay.context,
+    );
+    final capturedNixTheme = context.getInheritedWidgetOfExactType<NixTheme>();
     final controller = NixSnackBarController._();
+    _activeController = controller;
 
     final snackBarKey = UniqueKey();
-    overlayEntry = OverlayEntry(
-      builder: (ctx) => InheritedTheme.captureAll(
-        context,
-        _NixSnackBarWidget(
+    final overlayEntry = OverlayEntry(
+      builder: (ctx) {
+        Widget child = _NixSnackBarWidget(
           key: snackBarKey,
           message: message,
           content: content,
@@ -101,21 +134,22 @@ class NixSnackBar {
           margin: margin,
           padding: padding,
           elevation: elevation,
+          motion: motion,
           onDismissed: () {
-            if (overlayEntry.mounted) {
-              overlayEntry.remove();
-            }
-            if (_activeState == controller._state) {
-              _activeState = null;
-            }
+            controller._removeEntry();
             onDismissed?.call();
           },
           onStateCreated: (state) {
-            controller._state = state;
-            _activeState = state;
+            if (!controller._isDismissed) {
+              controller._state = state;
+            }
           },
-        ),
-      ),
+        );
+        if (capturedNixTheme != null) {
+          child = NixTheme(data: capturedNixTheme.data, child: child);
+        }
+        return capturedThemes.wrap(child);
+      },
     );
 
     controller._overlayEntry = overlayEntry;
@@ -125,8 +159,11 @@ class NixSnackBar {
 
   /// Dismisses any currently visible [NixSnackBar].
   static void dismiss({bool immediately = false}) {
-    _activeState?.dismiss(immediately: immediately);
-    _activeState = null;
+    final active = _activeController;
+    if (immediately) {
+      _activeController = null;
+    }
+    active?.dismiss(immediately: immediately);
   }
 
   /// Builds a raw [SnackBar] instance configured with stadium pill borders.
@@ -143,7 +180,7 @@ class NixSnackBar {
       behavior: SnackBarBehavior.floating,
       shape: NixGeometry.stadiumBorder,
       backgroundColor: backgroundColor,
-      margin: const EdgeInsets.all(16.0),
+      margin: margin ?? const EdgeInsets.all(16.0),
       padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 12.0),
       duration: duration,
       content: content,
@@ -170,6 +207,7 @@ class _NixSnackBarWidget extends StatefulWidget {
     this.margin,
     this.padding,
     required this.elevation,
+    this.motion,
     required this.onDismissed,
     required this.onStateCreated,
   });
@@ -189,6 +227,7 @@ class _NixSnackBarWidget extends StatefulWidget {
   final EdgeInsetsGeometry? margin;
   final EdgeInsetsGeometry? padding;
   final double elevation;
+  final Motion? motion;
   final VoidCallback onDismissed;
   final ValueChanged<_NixSnackBarWidgetState> onStateCreated;
 
@@ -198,7 +237,7 @@ class _NixSnackBarWidget extends StatefulWidget {
 
 class _NixSnackBarWidgetState extends State<_NixSnackBarWidget>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+  late final BoundedSingleMotionController _controller;
   late final Animation<Offset> _slideAnimation;
   Timer? _dismissTimer;
   bool _isDismissing = false;
@@ -208,27 +247,25 @@ class _NixSnackBarWidgetState extends State<_NixSnackBarWidget>
     super.initState();
     widget.onStateCreated(this);
 
-    _controller = AnimationController(
+    final effectiveMotion = widget.motion ?? NixMotion.snackBarEnter;
+    _controller = BoundedSingleMotionController(
       vsync: this,
-      duration: const Duration(milliseconds: 350),
-      reverseDuration: const Duration(milliseconds: 250),
+      motion: effectiveMotion,
+      initialValue: 0.0,
+      velocityTracking: const VelocityTracking.off(),
     );
 
     // Physical slide in/out from off-screen:
-    // If bottom: begins at Offset(0, 3.5) below screen, slides UP into place.
-    // If top: begins at Offset(0, -3.5) above screen, slides DOWN into place.
+    // If bottom: begins below screen (y = 3.0), slides up into place.
+    // If top: begins above screen (y = -3.0), slides down into place.
     final beginOffset = widget.position == NixSnackBarPosition.top
         ? const Offset(0.0, -3.0)
         : const Offset(0.0, 3.0);
 
-    _slideAnimation = Tween<Offset>(begin: beginOffset, end: Offset.zero)
-        .animate(
-          CurvedAnimation(
-            parent: _controller,
-            curve: Curves.easeOutCubic,
-            reverseCurve: Curves.easeInCubic,
-          ),
-        );
+    _slideAnimation = Tween<Offset>(
+      begin: beginOffset,
+      end: Offset.zero,
+    ).animate(_controller);
 
     _controller.forward();
 
@@ -247,7 +284,9 @@ class _NixSnackBarWidgetState extends State<_NixSnackBarWidget>
       return;
     }
 
-    _controller.reverse().then((_) {
+    setState(() {});
+    _controller.motion = NixMotion.snackBarExit;
+    _controller.animateTo(0.0).then((_) {
       if (mounted) {
         widget.onDismissed();
       }
@@ -258,44 +297,43 @@ class _NixSnackBarWidgetState extends State<_NixSnackBarWidget>
   void dispose() {
     _dismissTimer?.cancel();
     _controller.dispose();
+    if (identical(NixSnackBar._activeController?._state, this)) {
+      NixSnackBar._activeController?._state = null;
+      NixSnackBar._activeController = null;
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
+    final nixTheme = NixThemeData.maybeOverrideOf(context);
     final colors = theme.colorScheme;
-
     final isDark = colors.brightness == Brightness.dark;
-    final ext = theme.extension<NixThemeData>();
 
     final bg =
         widget.backgroundColor ??
-        ext?.surfaceContainerHigh ??
-        (isDark
-            ? (nixTheme.surfaceContainerHigh ?? colors.surfaceContainerHighest)
-            : colors.inverseSurface);
+        nixTheme?.surfaceContainerHigh ??
+        (isDark ? colors.surfaceContainerHighest : colors.inverseSurface);
 
     final fg =
         widget.textColor ??
-        ext?.onSurface ??
-        (isDark
-            ? (nixTheme.onSurface ?? colors.onSurface)
-            : colors.onInverseSurface);
+        nixTheme?.onSurface ??
+        (isDark ? colors.onSurface : colors.onInverseSurface);
 
     final actColor =
         widget.actionColor ??
-        ext?.primary ??
-        (isDark ? (nixTheme.primary ?? colors.primary) : colors.inversePrimary);
+        nixTheme?.primary ??
+        (isDark ? colors.primary : colors.inversePrimary);
 
     final isTop = widget.position == NixSnackBarPosition.top;
-    final defaultMargin = isTop
-        ? const EdgeInsets.only(top: 4.0, left: 16.0, right: 16.0)
-        : const EdgeInsets.only(bottom: 12.0, left: 16.0, right: 16.0);
-    final effectiveMargin = widget.margin ?? defaultMargin;
+    final effectiveMargin =
+        widget.margin ??
+        (isTop
+            ? const EdgeInsets.only(top: 4.0, left: 16.0, right: 16.0)
+            : const EdgeInsets.only(bottom: 12.0, left: 16.0, right: 16.0));
 
-    Widget pillContent = Row(
+    final pillContent = Row(
       mainAxisSize: MainAxisSize.min, // Dynamic width! Hugs content.
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -354,26 +392,25 @@ class _NixSnackBarWidgetState extends State<_NixSnackBarWidget>
     );
 
     // Swipe-to-dismiss gesture handling (dismiss in natural direction)
-    final gesturePill = GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onVerticalDragUpdate: (details) {
-        if (isTop) {
-          if (details.primaryDelta != null && details.primaryDelta! < -3.0) {
+    final gesturePill = IgnorePointer(
+      ignoring: _isDismissing,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onVerticalDragUpdate: (details) {
+          final delta = details.primaryDelta;
+          if (delta == null) return;
+          if ((isTop && delta < -3.0) || (!isTop && delta > 3.0)) {
             dismiss();
           }
-        } else {
-          if (details.primaryDelta != null && details.primaryDelta! > 3.0) {
+        },
+        onHorizontalDragEnd: (details) {
+          final velocity = details.primaryVelocity;
+          if (velocity != null && velocity.abs() > 250.0) {
             dismiss();
           }
-        }
-      },
-      onHorizontalDragEnd: (details) {
-        if (details.primaryVelocity != null &&
-            details.primaryVelocity!.abs() > 250.0) {
-          dismiss();
-        }
-      },
-      child: materialPill,
+        },
+        child: RepaintBoundary(child: materialPill),
+      ),
     );
 
     return SafeArea(

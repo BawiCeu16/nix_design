@@ -57,16 +57,16 @@ void main() {
   group('NixPopupMenu Container & Item Rendering', () {
     testWidgets('Container has 16px border radius, 4px padding, and 2px vertical gap between items', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: Scaffold(
             body: Center(
               child: NixPopupMenu<String>(
-                items: const [
+                items: [
                   NixPopupMenuItem(value: '1', label: Text('First')),
                   NixPopupMenuItem(value: '2', label: Text('Second')),
                   NixPopupMenuItem(value: '3', label: Text('Third')),
                 ],
-                child: const Text('Open Menu'),
+                child: Text('Open Menu'),
               ),
             ),
           ),
@@ -345,9 +345,9 @@ void main() {
           home: Scaffold(
             body: Column(
               children: [
-                NixPopupMenu<int>(
-                  items: const [NixPopupMenuItem(value: 1, label: Text('One'))],
-                  child: const Icon(Icons.more_horiz),
+                const NixPopupMenu<int>(
+                  items: [NixPopupMenuItem(value: 1, label: Text('One'))],
+                  child: Icon(Icons.more_horiz),
                 ),
                 NixPopupMenu<int>(
                   items: const [NixPopupMenuItem(value: 2, label: Text('Two'))],
@@ -357,16 +357,16 @@ void main() {
                     color: Colors.blue,
                   ),
                 ),
-                NixPopupMenu<int>(
-                  items: const [NixPopupMenuItem(value: 3, label: Text('Three'))],
-                  child: const NixIconButton.filled(
+                const NixPopupMenu<int>(
+                  items: [NixPopupMenuItem(value: 3, label: Text('Three'))],
+                  child: NixIconButton.filled(
                     icon: Icon(Icons.settings),
                     onPressed: null,
                   ),
                 ),
-                NixPopupMenu<int>(
-                  items: const [NixPopupMenuItem(value: 4, label: Text('Four'))],
-                  child: const NixChip(label: Text('Chip Trigger')),
+                const NixPopupMenu<int>(
+                  items: [NixPopupMenuItem(value: 4, label: Text('Four'))],
+                  child: NixChip(label: Text('Chip Trigger')),
                 ),
               ],
             ),
@@ -599,9 +599,9 @@ void main() {
       expect(find.text('Option A'), findsOneWidget);
 
       // Simulate a scroll/pointer signal outside (e.g. mouse wheel scroll)
-      final pointerSignal = PointerScrollEvent(
-        position: const Offset(50, 50),
-        scrollDelta: const Offset(0, 20),
+      const pointerSignal = PointerScrollEvent(
+        position: Offset(50, 50),
+        scrollDelta: Offset(0, 20),
       );
       tester.binding.handlePointerEvent(pointerSignal);
       await tester.pumpAndSettle();
@@ -616,11 +616,11 @@ void main() {
           home: Scaffold(
             appBar: AppBar(
               actions: [
-                NixPopupMenu<String>(
-                  items: const [
+                const NixPopupMenu<String>(
+                  items: [
                     NixPopupMenuItem(value: 'settings', label: Text('Settings')),
                   ],
-                  child: const Text('Action Right'),
+                  child: Text('Action Right'),
                 ),
               ],
             ),
@@ -653,14 +653,14 @@ void main() {
 
     testWidgets('Popup menu has no border as default, and renders border only when borderColor provided', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: Scaffold(
             body: Center(
               child: NixPopupMenu<String>(
-                items: const [
+                items: [
                   NixPopupMenuItem(value: '1', label: Text('Item 1')),
                 ],
-                child: const Text('No Border Trigger'),
+                child: Text('No Border Trigger'),
               ),
             ),
           ),
@@ -685,15 +685,15 @@ void main() {
 
       // Now with explicit borderColor
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: Scaffold(
             body: Center(
               child: NixPopupMenu<String>(
                 borderColor: Colors.red,
-                items: const [
+                items: [
                   NixPopupMenuItem(value: '1', label: Text('Border Item')),
                 ],
-                child: const Text('With Border Trigger'),
+                child: Text('With Border Trigger'),
               ),
             ),
           ),
@@ -717,14 +717,14 @@ void main() {
     testWidgets('Popup menu default maxWidth is 200, adapts to longer text, and stays 200 if ellipsis is specified', (tester) async {
       // 1. Short text -> default 200 width
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: Scaffold(
             body: Center(
               child: NixPopupMenu<String>(
-                items: const [
+                items: [
                   NixPopupMenuItem(value: 'short', label: Text('Short')),
                 ],
-                child: const Text('Short Trigger'),
+                child: Text('Short Trigger'),
               ),
             ),
           ),
@@ -747,14 +747,14 @@ void main() {
       // 2. Long text without ellipsis -> adapts width to fit text (> 200)
       const longText = 'This is an exceptionally long menu label that should cause the menu to adapt its width';
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: Scaffold(
             body: Center(
               child: NixPopupMenu<String>(
-                items: const [
+                items: [
                   NixPopupMenuItem(value: 'long', label: Text(longText)),
                 ],
-                child: const Text('Long Trigger'),
+                child: Text('Long Trigger'),
               ),
             ),
           ),
@@ -776,17 +776,17 @@ void main() {
 
       // 3. Long text WITH TextOverflow.ellipsis -> uses default maxWidth 200
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: Scaffold(
             body: Center(
               child: NixPopupMenu<String>(
-                items: const [
+                items: [
                   NixPopupMenuItem(
                     value: 'ellipsis',
                     label: Text(longText, overflow: TextOverflow.ellipsis),
                   ),
                 ],
-                child: const Text('Ellipsis Trigger'),
+                child: Text('Ellipsis Trigger'),
               ),
             ),
           ),
@@ -808,15 +808,15 @@ void main() {
 
       // 4. Developer sets maxWidth manually -> strictly uses manual maxWidth
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: Scaffold(
             body: Center(
               child: NixPopupMenu<String>(
                 maxWidth: 260.0,
-                items: const [
+                items: [
                   NixPopupMenuItem(value: 'custom', label: Text('Custom Max Width')),
                 ],
-                child: const Text('Custom Trigger'),
+                child: Text('Custom Trigger'),
               ),
             ),
           ),
@@ -905,5 +905,60 @@ void main() {
       expect(scrollController.offset, equals(0.0));
       expect(find.text('List Item 2'), findsNothing);
     });
+
+    testWidgets(
+      'NixPopupMenu uses NixMotion.expressive spring by default when opening',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: NixPopupMenu<String>(
+                  items: [
+                    NixPopupMenuItem(value: 'one', label: Text('Expressive Item')),
+                  ],
+                  child: Text('Open Expressive Popup'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open Expressive Popup'));
+        await tester.pump();
+
+        double maxScaleSeen = 0.0;
+        for (int i = 0; i < 18; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          final scaleTransitionFinder = find.ancestor(
+            of: find.text('Expressive Item'),
+            matching: find.byType(ScaleTransition),
+          );
+          if (scaleTransitionFinder.evaluate().isNotEmpty) {
+            final transition = tester.widget<ScaleTransition>(
+              scaleTransitionFinder.first,
+            );
+            final val = transition.scale.value;
+            if (val > maxScaleSeen) {
+              maxScaleSeen = val;
+            }
+          }
+        }
+
+        // MaterialSpringMotion.expressiveSpatialDefault (damping: 0.8) gently overshoots 1.0
+        expect(maxScaleSeen, greaterThan(1.0));
+
+        await tester.pumpAndSettle();
+        final settledTransition = tester.widget<ScaleTransition>(
+          find
+              .ancestor(
+                of: find.text('Expressive Item'),
+                matching: find.byType(ScaleTransition),
+              )
+              .first,
+        );
+        expect(settledTransition.scale.value, closeTo(1.0, 0.002));
+      },
+    );
   });
 }

@@ -7,11 +7,12 @@ publish_to: 'none' # Distributed via GitHub for Nix projects, not published on p
 
 environment:
   sdk: ^3.13.4
-  flutter: ">=1.17.0"
+  flutter: ">=3.27.0"
 
 dependencies:
   flutter:
     sdk: flutter
+  motor: ^2.0.0
 
 dev_dependencies:
   flutter_test:

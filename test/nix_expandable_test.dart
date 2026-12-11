@@ -51,11 +51,11 @@ void main() {
 
     testWidgets('Single standalone item has consistent containerRadius (20px) both when collapsed and when expanded', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: Scaffold(
             body: NixExpandable(
-              title: const Text('Standalone Expandable'),
-              child: const Text('Content'),
+              title: Text('Standalone Expandable'),
+              child: Text('Content'),
             ),
           ),
         ),
@@ -63,8 +63,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Collapsed: stable container radius (20px)
-      AnimatedContainer container = tester.widget<AnimatedContainer>(
-        find.byType(AnimatedContainer).first,
+      NixMotionContainer container = tester.widget<NixMotionContainer>(
+        find.byType(NixMotionContainer).first,
       );
       BoxDecoration decoration = container.decoration as BoxDecoration;
       BorderRadius radius = decoration.borderRadius as BorderRadius;
@@ -75,8 +75,8 @@ void main() {
       await tester.tap(find.text('Standalone Expandable'));
       await tester.pumpAndSettle();
 
-      container = tester.widget<AnimatedContainer>(
-        find.byType(AnimatedContainer).first,
+      container = tester.widget<NixMotionContainer>(
+        find.byType(NixMotionContainer).first,
       );
       decoration = container.decoration as BoxDecoration;
       radius = decoration.borderRadius as BorderRadius;
@@ -86,19 +86,19 @@ void main() {
 
     testWidgets('Respects segmented radii inside NixSwitchList', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: Scaffold(
             body: NixSwitchList(
               children: [
                 NixExpandable(
-                  key: const Key('exp_0'),
-                  title: const Text('First'),
-                  child: const Text('C0'),
+                  key: Key('exp_0'),
+                  title: Text('First'),
+                  child: Text('C0'),
                 ),
                 NixExpandable(
-                  key: const Key('exp_1'),
-                  title: const Text('Second'),
-                  child: const Text('C1'),
+                  key: Key('exp_1'),
+                  title: Text('Second'),
+                  child: Text('C1'),
                 ),
               ],
             ),
@@ -107,20 +107,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final container0 = tester.widget<AnimatedContainer>(
+      final container0 = tester.widget<NixMotionContainer>(
         find.descendant(
           of: find.byKey(const Key('exp_0')),
-          matching: find.byType(AnimatedContainer),
+          matching: find.byType(NixMotionContainer),
         ).first,
       );
       final radius0 = (container0.decoration as BoxDecoration).borderRadius as BorderRadius;
       expect(radius0.topLeft.x, equals(12.0));
       expect(radius0.bottomLeft.x, equals(6.0));
 
-      final container1 = tester.widget<AnimatedContainer>(
+      final container1 = tester.widget<NixMotionContainer>(
         find.descendant(
           of: find.byKey(const Key('exp_1')),
-          matching: find.byType(AnimatedContainer),
+          matching: find.byType(NixMotionContainer),
         ).first,
       );
       final radius1 = (container1.decoration as BoxDecoration).borderRadius as BorderRadius;
@@ -319,6 +319,121 @@ void main() {
       expect(find.text('Downloading update... 65%'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
     });
+
+    testWidgets(
+      'Collapsing removes divider and bottom body completely without leftover bottom height',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  NixExpandable.update(
+                    key: const Key('no_divider'),
+                    version: '2.0.0',
+                    showDivider: false,
+                    fixes: const ['Fix 1'],
+                    onUpdate: () {},
+                  ),
+                  NixExpandable.update(
+                    key: const Key('with_divider'),
+                    version: '2.0.0',
+                    showDivider: true,
+                    divider: const Divider(height: 16, thickness: 2),
+                    fixes: const ['Fix 1'],
+                    onUpdate: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final baselineHeight = tester
+            .getSize(find.byKey(const Key('no_divider')))
+            .height;
+        expect(
+          tester.getSize(find.byKey(const Key('with_divider'))).height,
+          equals(baselineHeight),
+        );
+        expect(find.text('Update Now'), findsNothing);
+
+        // Expand then collapse the second card -> bottom must collapse completely back to baselineHeight
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const Key('with_divider')),
+            matching: find.text('Software Update'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(find.byKey(const Key('with_divider'))).height,
+          greaterThan(baselineHeight + 40.0),
+        );
+        expect(find.text('Update Now'), findsOneWidget);
+
+        // Collapse again
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const Key('with_divider')),
+            matching: find.text('Software Update'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.getSize(find.byKey(const Key('with_divider'))).height,
+          equals(baselineHeight),
+        );
+        expect(find.text('Update Now'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Defaults to NixMotion.expressiveCurve with spring pop overshoot on expand',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: NixExpandable(
+                title: Text('Expressive Expandable'),
+                child: Text('Body Content'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final widget = tester.widget<NixExpandable>(find.byType(NixExpandable));
+        expect(widget.curve, equals(NixMotion.expressiveCurve));
+
+        await tester.tap(find.text('Expressive Expandable'));
+        await tester.pump();
+
+        double maxFactorSeen = 0.0;
+        for (int i = 0; i < 18; i++) {
+          await tester.pump(const Duration(milliseconds: 14));
+          final sizeTransition = tester.widget<SizeTransition>(
+            find.byType(SizeTransition),
+          );
+          final v = sizeTransition.sizeFactor.value;
+          if (v > maxFactorSeen) {
+            maxFactorSeen = v;
+          }
+        }
+
+        expect(maxFactorSeen, greaterThan(1.0));
+
+        await tester.pumpAndSettle();
+        final settledSize = tester.widget<SizeTransition>(
+          find.byType(SizeTransition),
+        );
+        expect(settledSize.sizeFactor.value, closeTo(1.0, 0.002));
+        expect(find.text('Body Content'), findsOneWidget);
+      },
+    );
   });
 }
 

@@ -1,11 +1,14 @@
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature, lerpDouble;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart'
     show PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:motor/motor.dart';
 
+import '../../theme/nix_motion.dart';
 import '../../theme/nix_theme_data.dart';
 
 /// The anchor origin from which the squiggly wave radiates and flows.
@@ -231,10 +234,14 @@ typedef NixSquigglySlider = NixWaveSlider;
 
 class _NixWaveSliderState extends State<NixWaveSlider>
     with TickerProviderStateMixin {
-  late final AnimationController _waveController;
-  late final AnimationController _amplitudeController;
-  late final AnimationController _scrubController;
-  late final AnimationController _seekController;
+  late final SingleMotionController _waveController;
+  late final BoundedSingleMotionController _amplitudeController;
+  late final BoundedSingleMotionController _scrubController;
+  late final BoundedSingleMotionController _seekController;
+  late final ValueNotifier<double> _displayValueNotifier;
+  late final Listenable _mergedPaintRepaint;
+
+  final _WavePaintResources _paintResources = _WavePaintResources();
 
   FocusNode? _internalFocusNode;
   FocusNode get _effectiveFocusNode =>
@@ -242,85 +249,150 @@ class _NixWaveSliderState extends State<NixWaveSlider>
 
   double? _dragValue;
   double? _animatedSeekValue;
+  Tween<double>? _seekTween;
+  int _seekGeneration = 0;
   bool _isDragging = false;
 
   bool get _isSongEnded => widget.value >= widget.max;
   bool get _shouldBeWavy => widget.isPlaying && !_isSongEnded;
 
+  Motion get _wavePhaseMotion {
+    final safeSpeed = widget.waveSpeed > Duration.zero
+        ? widget.waveSpeed
+        : const Duration(milliseconds: 1000);
+    return Motion.linear(safeSpeed);
+  }
+
+  void _startWaveLoop() {
+    _waveController.play([
+      TrackStep.loop(
+        [TrackStep.to(1.0, motion: _wavePhaseMotion)],
+        from: 0.0,
+        mode: LoopMode.seamless,
+      ),
+    ]);
+  }
+
   @override
   void initState() {
     super.initState();
-    // 1. Continuous wave phase animation
-    _waveController = AnimationController(
+    _displayValueNotifier = ValueNotifier<double>(widget.value);
+
+    // 1. Continuous motor-driven wave phase loop
+    _waveController = SingleMotionController(
       vsync: this,
-      duration: widget.waveSpeed,
+      motion: _wavePhaseMotion,
+      initialValue: 0.0,
+      velocityTracking: const VelocityTracking.off(),
     );
     if (_shouldBeWavy && widget.animateWave) {
-      _waveController.repeat();
+      _startWaveLoop();
     }
 
     // 2. Wave amplitude transition (flattens during drag/pause/end, springs on play)
-    _amplitudeController = AnimationController(
+    _amplitudeController = BoundedSingleMotionController(
       vsync: this,
-      duration: const Duration(milliseconds: 280),
-      value: _shouldBeWavy ? 1.0 : 0.0,
+      motion: NixMotion.smooth,
+      initialValue: _shouldBeWavy ? 1.0 : 0.0,
+      lowerBound: 0.0,
+      upperBound: 1.0,
     );
 
     // 3. Thumb width expansion controller (+1px on press/hold)
-    _scrubController = AnimationController(
+    _scrubController = BoundedSingleMotionController(
       vsync: this,
-      duration: const Duration(milliseconds: 140),
-      value: 0.0,
+      motion: NixMotion.shapeMorph,
+      initialValue: 0.0,
+      lowerBound: 0.0,
+      upperBound: 1.0,
     );
 
-    // 4. Tap-to-seek smooth animation controller
-    _seekController = AnimationController(
+    // 4. Tap-to-seek smooth motion controller
+    _seekController = BoundedSingleMotionController(
       vsync: this,
-      duration: const Duration(milliseconds: 240),
+      motion: NixMotion.snappy,
+      initialValue: 0.0,
+      lowerBound: 0.0,
+      upperBound: 1.0,
     );
+    _seekController.addListener(_handleSeekTick);
+
+    _mergedPaintRepaint = Listenable.merge([
+      _waveController,
+      _amplitudeController,
+      _scrubController,
+      _displayValueNotifier,
+    ]);
+  }
+
+  void _handleSeekTick() {
+    final tween = _seekTween;
+    if (tween == null || !mounted) return;
+    final nextVal = tween.transform(_seekController.value.clamp(0.0, 1.0));
+    _animatedSeekValue = nextVal;
+    _displayValueNotifier.value = nextVal;
+    widget.onChanged?.call(nextVal);
+  }
+
+  void _syncDisplayValue() {
+    _displayValueNotifier.value = _currentValue;
   }
 
   @override
   void didUpdateWidget(covariant NixWaveSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.waveSpeed != oldWidget.waveSpeed) {
-      _waveController.duration = widget.waveSpeed;
+
+    if (widget.focusNode != null && _internalFocusNode != null) {
+      _internalFocusNode!.dispose();
+      _internalFocusNode = null;
     }
 
+    if (!_isDragging && !_seekController.isAnimating) {
+      _displayValueNotifier.value = widget.value;
+    }
+
+    final speedChanged = widget.waveSpeed != oldWidget.waveSpeed;
+    if (speedChanged) {
+      _waveController.motion = _wavePhaseMotion;
+    }
+
+    final wasWavy = oldWidget.isPlaying && oldWidget.value < oldWidget.max;
     final wavy = _shouldBeWavy;
-    if (wavy) {
-      if (widget.animateWave && !_waveController.isAnimating) {
-        _waveController.repeat();
+
+    if (!widget.animateWave) {
+      if (_waveController.isAnimating) {
+        _waveController.stop(canceled: true);
       }
-      if (!_isDragging) {
-        _amplitudeController.animateTo(
-          1.0,
-          duration: const Duration(milliseconds: 280),
-          curve: Curves.easeOutCubic,
-        );
+    } else if (wavy) {
+      if (!_waveController.isAnimating || speedChanged) {
+        _startWaveLoop();
       }
-    } else {
-      // On pause or song end, the squiggly wave is done too (flattens into straight line)
-      _amplitudeController
-          .animateTo(
-            0.0,
-            duration: const Duration(milliseconds: 280),
-            curve: Curves.easeOutCubic,
-          )
-          .whenComplete(() {
-            if (!_shouldBeWavy && _waveController.isAnimating) {
-              _waveController.stop();
-            }
-          });
+    }
+
+    if (wavy != wasWavy && !_isDragging) {
+      if (wavy) {
+        _amplitudeController.motion = NixMotion.smooth;
+        _amplitudeController.animateTo(1.0);
+      } else {
+        // On pause or song end, flatten into a straight line and then stop phase ticker
+        _amplitudeController.motion = NixMotion.smooth;
+        _amplitudeController.animateTo(0.0).whenCompleteOrCancel(() {
+          if (mounted && !_shouldBeWavy && _waveController.isAnimating) {
+            _waveController.stop(canceled: true);
+          }
+        });
+      }
     }
   }
 
   @override
   void dispose() {
+    _seekController.removeListener(_handleSeekTick);
     _waveController.dispose();
     _amplitudeController.dispose();
     _scrubController.dispose();
     _seekController.dispose();
+    _displayValueNotifier.dispose();
     _internalFocusNode?.dispose();
     super.dispose();
   }
@@ -368,6 +440,9 @@ class _NixWaveSliderState extends State<NixWaveSlider>
       return (widget.max - widget.min) / widget.divisions!;
     }
     final range = widget.max - widget.min;
+    if (range < 10.0) {
+      return range * 0.05;
+    }
     return math.max(range * 0.01, 1.0); // 1% or 1 second step
   }
 
@@ -422,32 +497,25 @@ class _NixWaveSliderState extends State<NixWaveSlider>
     final targetValue = _valueFromPosition(localPosition, totalWidth);
     final startValue = _currentValue;
 
-    // Smooth tap-to-seek animation
-    _seekController.stop();
+    // Smooth tap-to-seek animation using a single persistent listener + generation token
+    final gen = ++_seekGeneration;
+    _seekController.stop(canceled: true);
+    _seekTween = Tween<double>(begin: startValue, end: targetValue);
     _animatedSeekValue = startValue;
-
-    final seekTween = Tween<double>(begin: startValue, end: targetValue);
-    final curved = CurvedAnimation(
-      parent: _seekController,
-      curve: Curves.easeOutCubic,
-    );
-
-    void onTick() {
-      setState(() {
-        _animatedSeekValue = seekTween.evaluate(curved);
-      });
-      widget.onChanged?.call(_animatedSeekValue!);
-    }
-
-    _seekController.addListener(onTick);
+    _syncDisplayValue();
 
     HapticFeedback.selectionClick();
     widget.onChangeStart?.call(startValue);
 
-    _seekController.forward(from: 0.0).whenComplete(() {
-      _seekController.removeListener(onTick);
+    _seekController.forward(from: 0.0).whenCompleteOrCancel(() {
+      if (!mounted || gen != _seekGeneration) return;
+      final completed = _seekController.status == AnimationStatus.completed;
+      _seekTween = null;
       _animatedSeekValue = null;
-      widget.onChangeEnd?.call(targetValue);
+      if (completed) {
+        _displayValueNotifier.value = widget.value;
+        widget.onChangeEnd?.call(targetValue);
+      }
       if (!_isDragging) {
         _scrubController.reverse();
       }
@@ -458,19 +526,19 @@ class _NixWaveSliderState extends State<NixWaveSlider>
     if (!widget.enabled || widget.onChanged == null) return;
     _effectiveFocusNode.requestFocus();
     _isDragging = true;
-    _seekController.stop();
+    ++_seekGeneration;
+    _seekController.stop(canceled: true);
+    _seekTween = null;
     _animatedSeekValue = null;
 
     final nextValue = _valueFromPosition(localPosition, totalWidth);
-    setState(() => _dragValue = nextValue);
+    _dragValue = nextValue;
+    _syncDisplayValue();
 
     // Tactile width expansion (+1px) & wave flatten
     _scrubController.forward();
-    _amplitudeController.animateTo(
-      0.0,
-      duration: const Duration(milliseconds: 140),
-      curve: Curves.easeOut,
-    );
+    _amplitudeController.motion = NixMotion.shapeRelease;
+    _amplitudeController.animateTo(0.0);
 
     HapticFeedback.selectionClick();
     widget.onChangeStart?.call(nextValue);
@@ -482,7 +550,8 @@ class _NixWaveSliderState extends State<NixWaveSlider>
     final nextValue = _valueFromPosition(localPosition, totalWidth);
 
     if (_dragValue != nextValue) {
-      setState(() => _dragValue = nextValue);
+      _dragValue = nextValue;
+      _syncDisplayValue();
       widget.onChanged?.call(nextValue);
     }
   }
@@ -495,20 +564,15 @@ class _NixWaveSliderState extends State<NixWaveSlider>
     // Tactile width collapse & wave spring back if playing and not at end
     _scrubController.reverse();
     if (widget.isPlaying && endVal < widget.max) {
-      _amplitudeController.animateTo(
-        1.0,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-      );
+      _amplitudeController.motion = NixMotion.smooth;
+      _amplitudeController.animateTo(1.0);
     } else {
-      _amplitudeController.animateTo(
-        0.0,
-        duration: const Duration(milliseconds: 140),
-        curve: Curves.easeOut,
-      );
+      _amplitudeController.motion = NixMotion.shapeRelease;
+      _amplitudeController.animateTo(0.0);
     }
 
-    setState(() => _dragValue = null);
+    _dragValue = null;
+    _displayValueNotifier.value = widget.value;
     widget.onChangeEnd?.call(endVal);
   }
 
@@ -526,20 +590,20 @@ class _NixWaveSliderState extends State<NixWaveSlider>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
+    final nixOverride = NixThemeData.maybeOverrideOf(context, theme);
     final colors = theme.colorScheme;
+    final baseActiveColor =
+        widget.activeColor ?? nixOverride?.primary ?? colors.primary;
+    final baseInactiveColor =
+        widget.inactiveColor ?? colors.surfaceContainerHighest;
 
     final effectiveActiveColor = widget.enabled
-        ? (widget.activeColor ?? nixTheme.primary ?? colors.primary)
-        : (widget.activeColor ?? nixTheme.primary ?? colors.primary).withValues(
-            alpha: 0.38,
-          );
+        ? baseActiveColor
+        : baseActiveColor.withValues(alpha: 0.38);
 
     final effectiveInactiveColor = widget.enabled
-        ? (widget.inactiveColor ?? colors.surfaceContainerHighest)
-        : (widget.inactiveColor ?? colors.surfaceContainerHighest).withValues(
-            alpha: 0.24,
-          );
+        ? baseInactiveColor
+        : baseInactiveColor.withValues(alpha: 0.24);
 
     final effectiveThumbColor = widget.enabled
         ? (widget.thumbColor ?? effectiveActiveColor)
@@ -572,39 +636,33 @@ class _NixWaveSliderState extends State<NixWaveSlider>
               _scrubController.reverse();
             }
           },
-          child: AnimatedBuilder(
-            animation: Listenable.merge([
-              _waveController,
-              _amplitudeController,
-              _scrubController,
-              _seekController,
-            ]),
-            builder: (context, child) {
-              return CustomPaint(
-                size: Size(totalWidth, widget.height),
-                painter: _SquigglyWavePainter(
-                  value: _currentValue,
-                  min: widget.min,
-                  max: widget.max,
-                  phase: _waveController.value,
-                  waveAmplitude:
-                      widget.waveAmplitude * _amplitudeController.value,
-                  wavelength: widget.wavelength,
-                  waveOrigin: widget.waveOrigin,
-                  trackHeight: widget.trackHeight,
-                  inactiveTrackHeight:
-                      widget.inactiveTrackHeight ?? widget.trackHeight,
-                  thumbWidth: widget.thumbWidth,
-                  thumbHeight: widget.thumbHeight,
-                  scrubProgress: _scrubController.value,
-                  thumbRadius: widget.thumbRadius,
-                  activeColor: effectiveActiveColor,
-                  inactiveColor: effectiveInactiveColor,
-                  thumbColor: effectiveThumbColor,
-                  thumbBorderColor: effectiveThumbBorderColor,
-                ),
-              );
-            },
+          child: RepaintBoundary(
+            child: CustomPaint(
+              size: Size(totalWidth, widget.height),
+              painter: _SquigglyWavePainter(
+                repaint: _mergedPaintRepaint,
+                resources: _paintResources,
+                valueListenable: _displayValueNotifier,
+                phaseListenable: _waveController,
+                amplitudeListenable: _amplitudeController,
+                scrubListenable: _scrubController,
+                min: widget.min,
+                max: widget.max,
+                maxWaveAmplitude: widget.waveAmplitude,
+                wavelength: widget.wavelength,
+                waveOrigin: widget.waveOrigin,
+                trackHeight: widget.trackHeight,
+                inactiveTrackHeight:
+                    widget.inactiveTrackHeight ?? widget.trackHeight,
+                thumbWidth: widget.thumbWidth,
+                thumbHeight: widget.thumbHeight,
+                thumbRadius: widget.thumbRadius,
+                activeColor: effectiveActiveColor,
+                inactiveColor: effectiveInactiveColor,
+                thumbColor: effectiveThumbColor,
+                thumbBorderColor: effectiveThumbBorderColor,
+              ),
+            ),
           ),
         );
       },
@@ -632,7 +690,11 @@ class _NixWaveSliderState extends State<NixWaveSlider>
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(_formatTimestamp(_currentValue), style: style),
+                ValueListenableBuilder<double>(
+                  valueListenable: _displayValueNotifier,
+                  builder: (_, val, _) =>
+                      Text(_formatTimestamp(val), style: style),
+                ),
                 Text(_formatTimestamp(widget.max), style: style),
               ],
             ),
@@ -642,7 +704,7 @@ class _NixWaveSliderState extends State<NixWaveSlider>
     }
 
     final step = _keyboardStep;
-    Widget result = Semantics(
+    final Widget result = Semantics(
       slider: true,
       enabled: widget.enabled,
       label: widget.semanticLabel ?? 'Music playback scrubber',
@@ -679,20 +741,39 @@ class _NixWaveSliderState extends State<NixWaveSlider>
   }
 }
 
+class _WavePaintResources {
+  final Paint inactivePaint = Paint()
+    ..strokeCap = StrokeCap.round
+    ..style = PaintingStyle.stroke;
+  final Paint activeStrokePaint = Paint()
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..style = PaintingStyle.stroke;
+  final Paint activeDotPaint = Paint()..style = PaintingStyle.fill;
+  final Paint thumbPaint = Paint()..style = PaintingStyle.fill;
+  final Paint thumbBorderPaint = Paint()
+    ..strokeWidth = 0.8
+    ..style = PaintingStyle.stroke;
+  final Path wavePath = Path();
+}
+
 class _SquigglyWavePainter extends CustomPainter {
   const _SquigglyWavePainter({
-    required this.value,
+    required super.repaint,
+    required this.resources,
+    required this.valueListenable,
+    required this.phaseListenable,
+    required this.amplitudeListenable,
+    required this.scrubListenable,
     required this.min,
     required this.max,
-    required this.phase,
-    required this.waveAmplitude,
+    required this.maxWaveAmplitude,
     required this.wavelength,
     required this.waveOrigin,
     required this.trackHeight,
     required this.inactiveTrackHeight,
     required this.thumbWidth,
     required this.thumbHeight,
-    required this.scrubProgress,
     required this.thumbRadius,
     required this.activeColor,
     required this.inactiveColor,
@@ -700,18 +781,20 @@ class _SquigglyWavePainter extends CustomPainter {
     required this.thumbBorderColor,
   });
 
-  final double value;
+  final _WavePaintResources resources;
+  final ValueListenable<double> valueListenable;
+  final Animation<double> phaseListenable;
+  final Animation<double> amplitudeListenable;
+  final Animation<double> scrubListenable;
   final double min;
   final double max;
-  final double phase;
-  final double waveAmplitude;
+  final double maxWaveAmplitude;
   final double wavelength;
   final NixWaveOrigin waveOrigin;
   final double trackHeight;
   final double inactiveTrackHeight;
   final double thumbWidth;
   final double thumbHeight;
-  final double scrubProgress;
   final BorderRadius? thumbRadius;
   final Color activeColor;
   final Color inactiveColor;
@@ -730,83 +813,83 @@ class _SquigglyWavePainter extends CustomPainter {
     final usableWidth = size.width - 2 * padding;
     if (usableWidth <= 0) return;
 
+    final value = valueListenable.value;
+    final phase = phaseListenable.value;
+    final waveAmplitude = maxWaveAmplitude * amplitudeListenable.value;
+    final scrubProgress = scrubListenable.value;
+
     final t = ((value - min) / (max - min)).clamp(0.0, 1.0);
     final thumbX = padding + t * usableWidth;
 
     // 1. Inactive Track (Straight line with rounded end cap from thumbX to end)
     if (thumbX < size.width - padding) {
-      final inactivePaint = Paint()
+      resources.inactivePaint
         ..color = inactiveColor
-        ..strokeWidth = inactiveTrackHeight
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke;
+        ..strokeWidth = inactiveTrackHeight;
 
       canvas.drawLine(
         Offset(thumbX, centerY),
         Offset(size.width - padding, centerY),
-        inactivePaint,
+        resources.inactivePaint,
       );
     }
 
     // 2. Active Track (Squiggly wave on active portion from start to thumbX)
     final activeLength = thumbX - padding;
     if (activeLength > 0.5) {
-      final activePaint = Paint()
+      resources.activeStrokePaint
         ..color = activeColor
-        ..strokeWidth = trackHeight
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..style = PaintingStyle.stroke;
+        ..strokeWidth = trackHeight;
 
-      final path = Path();
-      path.moveTo(padding, centerY);
+      if (waveAmplitude.abs() <= 0.001 || wavelength <= 0.0) {
+        canvas.drawLine(
+          Offset(padding, centerY),
+          Offset(thumbX, centerY),
+          resources.activeStrokePaint,
+        );
+      } else {
+        final path = resources.wavePath..reset();
+        path.moveTo(padding, centerY);
 
-      final omega = 2 * math.pi / wavelength;
-      final phi = phase * 2 * math.pi;
-
-      // Smooth cosine taper envelope at start and end
-      final transitionLength = math.min(16.0, activeLength / 2.0);
-
-      const step = 1.2;
-      for (double x = padding + step; x < thumbX; x += step) {
-        final u = x - padding;
-        final v = thumbX - x;
-
-        final double fIn = u < transitionLength
-            ? 0.5 * (1.0 - math.cos(math.pi * u / transitionLength))
-            : 1.0;
-
-        final double fOut = v < transitionLength
-            ? 0.5 * (1.0 - math.cos(math.pi * v / transitionLength))
-            : 1.0;
-
-        final double currentAmplitude = waveAmplitude * fIn * fOut;
-
-        // The squiggly wave place is FIXED to the track's spatial coordinates:
-        // Seeking or moving the thumb does not translate wave coordinates horizontally.
-        final double spatialX = x - padding;
-        final double phaseOffset = waveOrigin == NixWaveOrigin.activePoint
+        final omega = 2 * math.pi / wavelength;
+        final phi = phase * 2 * math.pi;
+        final phaseOffset = waveOrigin == NixWaveOrigin.activePoint
             ? phi
             : -phi;
-        final double y =
-            centerY +
-            currentAmplitude * math.sin(omega * spatialX + phaseOffset);
 
-        path.lineTo(x, y);
+        // Smooth cosine taper envelope at start and end
+        final transitionLength = math.min(16.0, activeLength / 2.0);
+
+        const step = 1.2;
+        for (double x = padding + step; x < thumbX; x += step) {
+          final u = x - padding;
+          final v = thumbX - x;
+
+          final double fIn = u < transitionLength
+              ? 0.5 * (1.0 - math.cos(math.pi * u / transitionLength))
+              : 1.0;
+
+          final double fOut = v < transitionLength
+              ? 0.5 * (1.0 - math.cos(math.pi * v / transitionLength))
+              : 1.0;
+
+          final double currentAmplitude = waveAmplitude * fIn * fOut;
+          final double y =
+              centerY + currentAmplitude * math.sin(omega * u + phaseOffset);
+
+          path.lineTo(x, y);
+        }
+
+        path.lineTo(thumbX, centerY);
+        canvas.drawPath(path, resources.activeStrokePaint);
       }
-
-      path.lineTo(thumbX, centerY);
-      canvas.drawPath(path, activePaint);
     } else {
       // Very start: draw rounded dot at origin
-      final activePaint = Paint()
-        ..color = activeColor
-        ..style = PaintingStyle.fill;
-
+      resources.activeDotPaint.color = activeColor;
       canvas.drawCircle(
         Offset(padding, centerY),
         trackHeight / 2.0,
-        activePaint,
+        resources.activeDotPaint,
       );
     }
 
@@ -816,7 +899,8 @@ class _SquigglyWavePainter extends CustomPainter {
     final currentWidth =
         lerpDouble(thumbWidth, thumbWidth + 1.0, scrubProgress) ?? thumbWidth;
     final currentHeight =
-        lerpDouble(thumbHeight, thumbHeight - 1.0, scrubProgress) ?? thumbHeight;
+        lerpDouble(thumbHeight, thumbHeight - 1.0, scrubProgress) ??
+        thumbHeight;
 
     final thumbRect = Rect.fromCenter(
       center: Offset(thumbX, centerY),
@@ -830,39 +914,35 @@ class _SquigglyWavePainter extends CustomPainter {
     final thumbRRect = effectiveRadius.toRRect(thumbRect);
 
     // Thumb Core Fill (No elevation/shadows, no splash/focus halo)
-    canvas.drawRRect(
-      thumbRRect,
-      Paint()
-        ..color = thumbColor
-        ..style = PaintingStyle.fill,
-    );
+    resources.thumbPaint.color = thumbColor;
+    canvas.drawRRect(thumbRRect, resources.thumbPaint);
 
     // Thumb Border: Only drawn if developer explicitly specified a non-null border color
     if (thumbBorderColor != null && thumbBorderColor != Colors.transparent) {
-      canvas.drawRRect(
-        thumbRRect,
-        Paint()
-          ..color = thumbBorderColor!
-          ..strokeWidth = 0.8
-          ..style = PaintingStyle.stroke,
-      );
+      resources.thumbBorderPaint.color = thumbBorderColor!;
+      canvas.drawRRect(thumbRRect, resources.thumbBorderPaint);
     }
   }
 
   @override
   bool shouldRepaint(covariant _SquigglyWavePainter oldDelegate) {
-    return oldDelegate.value != value ||
-        oldDelegate.phase != phase ||
+    return oldDelegate.min != min ||
+        oldDelegate.max != max ||
         oldDelegate.activeColor != activeColor ||
         oldDelegate.inactiveColor != inactiveColor ||
         oldDelegate.thumbColor != thumbColor ||
         oldDelegate.thumbBorderColor != thumbBorderColor ||
-        oldDelegate.waveAmplitude != waveAmplitude ||
+        oldDelegate.maxWaveAmplitude != maxWaveAmplitude ||
         oldDelegate.wavelength != wavelength ||
         oldDelegate.waveOrigin != waveOrigin ||
         oldDelegate.trackHeight != trackHeight ||
+        oldDelegate.inactiveTrackHeight != inactiveTrackHeight ||
         oldDelegate.thumbWidth != thumbWidth ||
         oldDelegate.thumbHeight != thumbHeight ||
-        oldDelegate.scrubProgress != scrubProgress;
+        oldDelegate.thumbRadius != thumbRadius ||
+        oldDelegate.valueListenable != valueListenable ||
+        oldDelegate.phaseListenable != phaseListenable ||
+        oldDelegate.amplitudeListenable != amplitudeListenable ||
+        oldDelegate.scrubListenable != scrubListenable;
   }
 }

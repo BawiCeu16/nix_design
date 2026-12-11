@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:motor/motor.dart';
 
 import 'nix_geometry.dart';
+import 'nix_motion.dart';
+import 'nix_theme.dart';
 
 /// Theme configuration for the Nix Design System.
 ///
@@ -25,13 +28,18 @@ class NixThemeData extends ThemeExtension<NixThemeData> {
     this.error,
     this.onError,
     this.cardRadius = 24.0,
-    this.animationDuration = const Duration(milliseconds: 200),
-    this.animationCurve = Curves.easeOutCubic,
+    this.listOuterRadius,
+    this.animationDuration = const Duration(milliseconds: 220),
+    this.animationCurve = NixMotion.expressiveCurve,
     this.enablePressFeedback = true,
     this.enableExpressiveShapeMorph = true,
     this.shapeMorphDuration = const Duration(milliseconds: 90),
     this.buttonPressedRadius,
     this.buttonHoveredRadius,
+    this.defaultMotion = NixMotion.expressive,
+    this.effectsMotion = NixMotion.effects,
+    this.shapeMorphMotion = NixMotion.shapeMorph,
+    this.shapeReleaseMotion = NixMotion.shapeRelease,
   });
 
   /// Primary accent color for prominent pill elements.
@@ -85,6 +93,10 @@ class NixThemeData extends ThemeExtension<NixThemeData> {
   /// Corner radius for larger pill-styled surfaces like [NixCard].
   final double cardRadius;
 
+  /// Optional outer corner radius for segmented items inside [NixListView],
+  /// [NixSliverList], and [NixSwitchTile]. Defaults to [NixListPhysics.outerItemRadius].
+  final double? listOuterRadius;
+
   /// Default animation duration for interactive transitions.
   final Duration animationDuration;
 
@@ -110,6 +122,18 @@ class NixThemeData extends ThemeExtension<NixThemeData> {
   /// If null, derives an intermediate expressive squircle (e.g. 15.0 for medium).
   final double? buttonHoveredRadius;
 
+  /// Default `motor` spatial motion used across Nix widgets.
+  final Motion defaultMotion;
+
+  /// Default `motor` effects motion used for color, opacity, and non-spatial fades.
+  final Motion effectsMotion;
+
+  /// Default `motor` motion for pill-to-squircle press/hover morphs.
+  final Motion shapeMorphMotion;
+
+  /// Default `motor` motion restoring morphed buttons back to resting pill shape.
+  final Motion shapeReleaseMotion;
+
   /// Factory constructor that initializes all values from Flutter's native [ThemeData].
   factory NixThemeData.fromTheme(ThemeData theme) {
     final colors = theme.colorScheme;
@@ -131,15 +155,30 @@ class NixThemeData extends ThemeExtension<NixThemeData> {
 
   /// Retrieves the nearest [NixThemeData] from the ambient [BuildContext].
   ///
-  /// If a [NixThemeData] was registered in [ThemeData.extensions], that is returned.
-  /// Otherwise, returns an instance derived directly from [Theme.of(context)].
+  /// Checks an enclosing [NixTheme] inherited widget first, then
+  /// [ThemeData.extensions], falling back to [NixThemeData.fromTheme].
   static NixThemeData of(BuildContext context) {
     final theme = Theme.of(context);
+    final inherited = context.dependOnInheritedWidgetOfExactType<NixTheme>();
+    if (inherited != null) {
+      return inherited.data.resolveWithTheme(theme);
+    }
     final ext = theme.extension<NixThemeData>();
     if (ext != null) {
       return ext.resolveWithTheme(theme);
     }
     return NixThemeData.fromTheme(theme);
+  }
+
+  /// Returns an explicit [NixThemeData] override from [NixTheme] or
+  /// [ThemeData.extensions] without allocating a resolved copy.
+  static NixThemeData? maybeOverrideOf(
+    BuildContext context, [
+    ThemeData? theme,
+  ]) {
+    final inherited = context.dependOnInheritedWidgetOfExactType<NixTheme>();
+    if (inherited != null) return inherited.data;
+    return (theme ?? Theme.of(context)).extension<NixThemeData>();
   }
 
   /// Merges unset values with ambient theme colors.
@@ -159,6 +198,7 @@ class NixThemeData extends ThemeExtension<NixThemeData> {
       error: error ?? colors.error,
       onError: onError ?? colors.onError,
       cardRadius: cardRadius,
+      listOuterRadius: listOuterRadius,
       animationDuration: animationDuration,
       animationCurve: animationCurve,
       enablePressFeedback: enablePressFeedback,
@@ -166,6 +206,10 @@ class NixThemeData extends ThemeExtension<NixThemeData> {
       shapeMorphDuration: shapeMorphDuration,
       buttonPressedRadius: buttonPressedRadius,
       buttonHoveredRadius: buttonHoveredRadius,
+      defaultMotion: defaultMotion,
+      effectsMotion: effectsMotion,
+      shapeMorphMotion: shapeMorphMotion,
+      shapeReleaseMotion: shapeReleaseMotion,
     );
   }
 
@@ -187,6 +231,7 @@ class NixThemeData extends ThemeExtension<NixThemeData> {
     Color? error,
     Color? onError,
     double? cardRadius,
+    double? listOuterRadius,
     Duration? animationDuration,
     Curve? animationCurve,
     bool? enablePressFeedback,
@@ -194,6 +239,10 @@ class NixThemeData extends ThemeExtension<NixThemeData> {
     Duration? shapeMorphDuration,
     double? buttonPressedRadius,
     double? buttonHoveredRadius,
+    Motion? defaultMotion,
+    Motion? effectsMotion,
+    Motion? shapeMorphMotion,
+    Motion? shapeReleaseMotion,
   }) {
     return NixThemeData(
       primary: primary ?? this.primary,
@@ -209,6 +258,7 @@ class NixThemeData extends ThemeExtension<NixThemeData> {
       error: error ?? this.error,
       onError: onError ?? this.onError,
       cardRadius: cardRadius ?? this.cardRadius,
+      listOuterRadius: listOuterRadius ?? this.listOuterRadius,
       animationDuration: animationDuration ?? this.animationDuration,
       animationCurve: animationCurve ?? this.animationCurve,
       enablePressFeedback: enablePressFeedback ?? this.enablePressFeedback,
@@ -217,6 +267,10 @@ class NixThemeData extends ThemeExtension<NixThemeData> {
       shapeMorphDuration: shapeMorphDuration ?? this.shapeMorphDuration,
       buttonPressedRadius: buttonPressedRadius ?? this.buttonPressedRadius,
       buttonHoveredRadius: buttonHoveredRadius ?? this.buttonHoveredRadius,
+      defaultMotion: defaultMotion ?? this.defaultMotion,
+      effectsMotion: effectsMotion ?? this.effectsMotion,
+      shapeMorphMotion: shapeMorphMotion ?? this.shapeMorphMotion,
+      shapeReleaseMotion: shapeReleaseMotion ?? this.shapeReleaseMotion,
     );
   }
 
@@ -241,6 +295,9 @@ class NixThemeData extends ThemeExtension<NixThemeData> {
       error: Color.lerp(error, other.error, t),
       onError: Color.lerp(onError, other.onError, t),
       cardRadius: (cardRadius + (other.cardRadius - cardRadius) * t),
+      listOuterRadius: (listOuterRadius != null && other.listOuterRadius != null)
+          ? (listOuterRadius! + (other.listOuterRadius! - listOuterRadius!) * t)
+          : (t < 0.5 ? listOuterRadius : other.listOuterRadius),
       animationDuration: t < 0.5 ? animationDuration : other.animationDuration,
       animationCurve: t < 0.5 ? animationCurve : other.animationCurve,
       enablePressFeedback: t < 0.5
@@ -258,6 +315,72 @@ class NixThemeData extends ThemeExtension<NixThemeData> {
       buttonHoveredRadius: t < 0.5
           ? buttonHoveredRadius
           : other.buttonHoveredRadius,
+      defaultMotion: t < 0.5 ? defaultMotion : other.defaultMotion,
+      effectsMotion: t < 0.5 ? effectsMotion : other.effectsMotion,
+      shapeMorphMotion: t < 0.5 ? shapeMorphMotion : other.shapeMorphMotion,
+      shapeReleaseMotion: t < 0.5
+          ? shapeReleaseMotion
+          : other.shapeReleaseMotion,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is NixThemeData &&
+        other.primary == primary &&
+        other.onPrimary == onPrimary &&
+        other.secondary == secondary &&
+        other.onSecondary == onSecondary &&
+        other.surface == surface &&
+        other.onSurface == onSurface &&
+        other.surfaceContainer == surfaceContainer &&
+        other.surfaceContainerHigh == surfaceContainerHigh &&
+        other.outline == outline &&
+        other.outlineVariant == outlineVariant &&
+        other.error == error &&
+        other.onError == onError &&
+        other.cardRadius == cardRadius &&
+        other.listOuterRadius == listOuterRadius &&
+        other.animationDuration == animationDuration &&
+        other.animationCurve == animationCurve &&
+        other.enablePressFeedback == enablePressFeedback &&
+        other.enableExpressiveShapeMorph == enableExpressiveShapeMorph &&
+        other.shapeMorphDuration == shapeMorphDuration &&
+        other.buttonPressedRadius == buttonPressedRadius &&
+        other.buttonHoveredRadius == buttonHoveredRadius &&
+        other.defaultMotion == defaultMotion &&
+        other.effectsMotion == effectsMotion &&
+        other.shapeMorphMotion == shapeMorphMotion &&
+        other.shapeReleaseMotion == shapeReleaseMotion;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    primary,
+    onPrimary,
+    secondary,
+    onSecondary,
+    surface,
+    onSurface,
+    surfaceContainer,
+    surfaceContainerHigh,
+    outline,
+    outlineVariant,
+    error,
+    onError,
+    cardRadius,
+    listOuterRadius,
+    animationDuration,
+    animationCurve,
+    enablePressFeedback,
+    enableExpressiveShapeMorph,
+    shapeMorphDuration,
+    buttonPressedRadius,
+    buttonHoveredRadius,
+    defaultMotion,
+    effectsMotion,
+    shapeMorphMotion,
+    shapeReleaseMotion,
+  ]);
 }

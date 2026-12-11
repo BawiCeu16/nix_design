@@ -1,6 +1,26 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:motor/motor.dart';
+
+import '../../theme/nix_motion.dart';
+
+/// Visual transition preset for [NixListView] and [NixSwitchList] items
+/// appearing and disappearing.
+enum NixListTransitionStyle {
+  /// Signature Nix Design pill emergence: fade + delicate micro-scale +
+  /// directional glide driven by critically-damped spring physics.
+  nix,
+
+  /// Centered pill bloom and dissolve without directional translation.
+  fadeScale,
+
+  /// Directional slide and fade along the list axis.
+  slide,
+
+  /// Disables item appear and disappear transitions.
+  none,
+}
 
 /// Physics and geometry calculations for [NixListView] and [NixListItem].
 ///
@@ -34,6 +54,41 @@ class NixListPhysics {
   /// begins squishing and displacing adjacent neighbor cards.
   static const double defaultReachDistance = 80.0;
 
+  /// Default duration for list item appear and disappear transitions.
+  static const Duration defaultTransitionDuration = Duration(milliseconds: 280);
+
+  /// Default per-item stagger delay during initial list appearance.
+  static const Duration defaultStaggerDelay = Duration(milliseconds: 36);
+
+  /// Default `motor`-powered spring motion for list item appear and disappear transitions.
+  static const Motion appearMotion = NixMotion.listAppear;
+
+  /// Smooth, near-critically-damped spring curve distributed evenly across
+  /// list item appear/disappear durations with virtually zero bounce.
+  static const NixSpringCurve appearSpringCurve = NixSpringCurve(
+    damping: 14.0,
+    stiffness: 52.0,
+  );
+
+  static const BorderRadius _outerAllRadius = BorderRadius.all(
+    Radius.circular(outerItemRadius),
+  );
+  static const BorderRadius _innerAllRadius = BorderRadius.all(
+    Radius.circular(innerItemRadius),
+  );
+  static const BorderRadius _topOuterRadius = BorderRadius.only(
+    topLeft: Radius.circular(outerItemRadius),
+    topRight: Radius.circular(outerItemRadius),
+    bottomLeft: Radius.circular(innerItemRadius),
+    bottomRight: Radius.circular(innerItemRadius),
+  );
+  static const BorderRadius _bottomOuterRadius = BorderRadius.only(
+    topLeft: Radius.circular(innerItemRadius),
+    topRight: Radius.circular(innerItemRadius),
+    bottomLeft: Radius.circular(outerItemRadius),
+    bottomRight: Radius.circular(outerItemRadius),
+  );
+
   /// Computes the dynamic segmented [BorderRadius] for an item in [NixListView].
   ///
   /// - If [isDragged] is true, the item detaches into an isolated pill card
@@ -63,6 +118,26 @@ class NixListPhysics {
     double innerRadius = innerItemRadius,
     double detachedRadius = outerItemRadius,
   }) {
+    if (squishTopReach == 0.0 &&
+        squishBottomReach == 0.0 &&
+        outerRadius == outerItemRadius &&
+        innerRadius == innerItemRadius &&
+        detachedRadius == outerItemRadius) {
+      if (isDragged || totalCount <= 1) {
+        return _outerAllRadius;
+      }
+      final bool isTopOuter = (isSelected || isPlaying)
+          ? (index == 0 || !prevSameState)
+          : (index == 0 || prevDetached);
+      final bool isBottomOuter = (isSelected || isPlaying)
+          ? (index == totalCount - 1 || !nextSameState)
+          : (index == totalCount - 1 || nextDetached);
+      if (isTopOuter && isBottomOuter) return _outerAllRadius;
+      if (isTopOuter) return _topOuterRadius;
+      if (isBottomOuter) return _bottomOuterRadius;
+      return _innerAllRadius;
+    }
+
     if (isDragged) {
       return BorderRadius.all(Radius.circular(detachedRadius));
     }
@@ -186,11 +261,12 @@ class NixListPhysics {
   }
 }
 
-/// A critically-damped spring curve used for organic physical snap-backs.
+/// A smooth near-critically-damped spring curve used for aesthetic,
+/// low-bounce physical motion.
 class NixSpringCurve extends Curve {
   const NixSpringCurve({
-    this.damping = 20.0,
-    this.stiffness = 180.0,
+    this.damping = 34.0,
+    this.stiffness = 310.0,
     this.mass = 1.0,
   });
 
@@ -203,16 +279,34 @@ class NixSpringCurve extends Curve {
     if (t <= 0.0) return 0.0;
     if (t >= 1.0) return 1.0;
 
-    // Damped harmonic oscillation curve
     final omega = math.sqrt(stiffness / mass);
-    final zeta = damping / (2 * math.sqrt(stiffness * mass));
-    final decay = math.exp(-zeta * omega * t);
-    final omegaD = omega * math.sqrt(math.max(0.0, 1.0 - zeta * zeta));
+    final zeta = damping / (2.0 * math.sqrt(stiffness * mass));
+    final raw = _evaluate(t, omega, zeta);
+    final end = _evaluate(1.0, omega, zeta);
+    if (end.abs() < 1e-6) return raw;
+    return raw / end;
+  }
 
-    return 1.0 -
-        decay *
-            (math.cos(omegaD * t) +
-                (zeta / math.sqrt(math.max(0.001, 1.0 - zeta * zeta))) *
-                    math.sin(omegaD * t));
+  static double _evaluate(double t, double omega, double zeta) {
+    if ((zeta - 1.0).abs() < 1e-4) {
+      // Critically damped: smooth deceleration with zero overshoot/bounce
+      final decay = math.exp(-omega * t);
+      return 1.0 - decay * (1.0 + omega * t);
+    }
+    if (zeta < 1.0) {
+      final sqrtTerm = math.sqrt(1.0 - zeta * zeta);
+      final omegaD = omega * sqrtTerm;
+      final decay = math.exp(-zeta * omega * t);
+      return 1.0 -
+          decay *
+              (math.cos(omegaD * t) + (zeta / sqrtTerm) * math.sin(omegaD * t));
+    }
+    // Overdamped: pure monotonic exponential settle
+    final sqrtTerm = math.sqrt(zeta * zeta - 1.0);
+    final r1 = -omega * (zeta - sqrtTerm);
+    final r2 = -omega * (zeta + sqrtTerm);
+    final c1 = r2 / (r2 - r1);
+    final c2 = -r1 / (r2 - r1);
+    return 1.0 - (c1 * math.exp(r1 * t) + c2 * math.exp(r2 * t));
   }
 }

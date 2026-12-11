@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../theme/nix_theme_data.dart';
 
 /// A pill-shaped grouped cluster for multiple buttons.
@@ -30,10 +31,13 @@ class NixButtonGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
+    final nixOverride = NixThemeData.maybeOverrideOf(context, theme);
     final colors = theme.colorScheme;
 
-    final bg = backgroundColor ?? (nixTheme.surfaceContainer ?? colors.surfaceContainerHighest.withValues(alpha: 0.5));
+    final bg =
+        backgroundColor ??
+        (nixOverride?.surfaceContainer ??
+            colors.surfaceContainerHighest.withValues(alpha: 0.5));
     final border = borderColor;
 
     return Material(

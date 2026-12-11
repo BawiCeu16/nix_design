@@ -1,9 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../theme/nix_geometry.dart';
+import '../../theme/nix_motion.dart';
 import '../../theme/nix_theme_data.dart';
+import '../common/nix_motion_widgets.dart';
 import '../inputs/nix_switch.dart';
 import 'nix_list_item.dart';
+import 'nix_list_item_transition.dart';
 import 'nix_list_physics.dart';
 
 /// Position of the [NixSwitch] relative to title and content inside [NixSwitchTile].
@@ -230,80 +235,69 @@ class NixSwitchTile extends StatelessWidget {
     onTap?.call();
   }
 
-  BorderRadius _computeRadius(BuildContext context) {
+  BorderRadius _computeRadius(BuildContext context, NixThemeData? nixTheme) {
     if (borderRadius != null) return borderRadius!;
+
+    final listScope = NixListScope.of(context);
+    final double outerRadius =
+        listScope?.outerItemRadius ??
+        nixTheme?.listOuterRadius ??
+        NixListPhysics.outerItemRadius;
 
     if (tilePosition != null) {
       switch (tilePosition!) {
         case NixTilePosition.single:
           return NixGeometry.pillBorderRadius;
         case NixTilePosition.first:
-          return const BorderRadius.only(
-            topLeft: Radius.circular(NixListPhysics.outerItemRadius),
-            topRight: Radius.circular(NixListPhysics.outerItemRadius),
-            bottomLeft: Radius.circular(NixListPhysics.innerItemRadius),
-            bottomRight: Radius.circular(NixListPhysics.innerItemRadius),
+          return NixListPhysics.computeSegmentedRadius(
+            index: 0,
+            totalCount: 2,
+            outerRadius: outerRadius,
           );
         case NixTilePosition.middle:
-          return const BorderRadius.all(
-            Radius.circular(NixListPhysics.innerItemRadius),
+          return NixListPhysics.computeSegmentedRadius(
+            index: 1,
+            totalCount: 3,
+            outerRadius: outerRadius,
           );
         case NixTilePosition.last:
-          return const BorderRadius.only(
-            topLeft: Radius.circular(NixListPhysics.innerItemRadius),
-            topRight: Radius.circular(NixListPhysics.innerItemRadius),
-            bottomLeft: Radius.circular(NixListPhysics.outerItemRadius),
-            bottomRight: Radius.circular(NixListPhysics.outerItemRadius),
+          return NixListPhysics.computeSegmentedRadius(
+            index: 1,
+            totalCount: 2,
+            outerRadius: outerRadius,
           );
       }
     }
 
     final switchScope = NixSwitchScope.of(context);
-    final listScope = NixListScope.of(context);
-
     final int index = switchScope?.index ?? listScope?.index ?? 0;
-    final int totalCount = switchScope?.totalCount ?? listScope?.totalCount ?? 1;
+    final int totalCount =
+        switchScope?.totalCount ?? listScope?.totalCount ?? 1;
 
     if (totalCount <= 1) {
       return NixGeometry.pillBorderRadius;
     }
-    if (index == 0) {
-      return const BorderRadius.only(
-        topLeft: Radius.circular(NixListPhysics.outerItemRadius),
-        topRight: Radius.circular(NixListPhysics.outerItemRadius),
-        bottomLeft: Radius.circular(NixListPhysics.innerItemRadius),
-        bottomRight: Radius.circular(NixListPhysics.innerItemRadius),
-      );
-    }
-    if (index == totalCount - 1) {
-      return const BorderRadius.only(
-        topLeft: Radius.circular(NixListPhysics.innerItemRadius),
-        topRight: Radius.circular(NixListPhysics.innerItemRadius),
-        bottomLeft: Radius.circular(NixListPhysics.outerItemRadius),
-        bottomRight: Radius.circular(NixListPhysics.outerItemRadius),
-      );
-    }
-    return const BorderRadius.all(
-      Radius.circular(NixListPhysics.innerItemRadius),
+
+    return NixListPhysics.computeSegmentedRadius(
+      index: index,
+      totalCount: totalCount,
+      outerRadius: outerRadius,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
+    final nixTheme = NixThemeData.maybeOverrideOf(context);
     final colors = theme.colorScheme;
 
-    final computedRadius = _computeRadius(context);
+    final computedRadius = _computeRadius(context, nixTheme);
 
     // Dynamic background color
     final baseBg = backgroundColor ?? colors.surfaceContainerLow;
-    Color effectiveBgColor;
-    if (value && activeBackgroundColor != null) {
-      effectiveBgColor = activeBackgroundColor!;
-    } else {
-      effectiveBgColor = baseBg;
-    }
+    Color effectiveBgColor = (value && activeBackgroundColor != null)
+        ? activeBackgroundColor!
+        : baseBg;
 
     if (effectiveBgColor.a < 1.0) {
       effectiveBgColor = Color.alphaBlend(effectiveBgColor, colors.surface);
@@ -316,7 +310,8 @@ class NixSwitchTile extends StatelessWidget {
     final effectiveBorder = (value ? activeBorder : null) ?? border;
 
     // Elevation & shadow
-    final effectiveElevation = (value ? activeElevation : null) ?? elevation ?? 0.0;
+    final effectiveElevation =
+        (value ? activeElevation : null) ?? elevation ?? 0.0;
     final List<BoxShadow>? effectiveShadow = effectiveElevation > 0
         ? [
             BoxShadow(
@@ -327,82 +322,90 @@ class NixSwitchTile extends StatelessWidget {
           ]
         : null;
 
-    final switchWidget = NixSwitch(
-      key: switchKey,
-      value: value,
-      enableFeedback: enableFeedback,
-      onChanged: isInteractive ? _handleSwitchChanged : null,
-      activeColor: activeColor,
-      inactiveColor: inactiveColor,
-      activeTrackColor: activeTrackColor,
-      inactiveTrackColor: inactiveTrackColor,
-      thumbColor: thumbColor,
-      materialTapTargetSize: materialTapTargetSize,
-    );
+    final Widget tileContent;
+    if (child != null) {
+      tileContent = child!;
+    } else {
+      final switchWidget = NixSwitch(
+        key: switchKey,
+        value: value,
+        enableFeedback: enableFeedback,
+        onChanged: isInteractive ? _handleSwitchChanged : null,
+        activeColor: activeColor,
+        inactiveColor: inactiveColor,
+        activeTrackColor: activeTrackColor,
+        inactiveTrackColor: inactiveTrackColor,
+        thumbColor: thumbColor,
+        materialTapTargetSize: materialTapTargetSize,
+      );
 
-    Widget defaultRow = Row(
-      children: [
-        if (controlAffinity == NixTileControlAffinity.leading) ...[
-          switchWidget,
-          const SizedBox(width: 14),
-        ],
-        if (leading != null) ...[
-          IconTheme(
-            data: IconThemeData(
-              color: isInteractive
-                  ? (value ? (nixTheme.primary ?? colors.primary) : colors.onSurfaceVariant)
-                  : colors.onSurfaceVariant.withValues(alpha: 0.38),
-              size: 24.0,
+      final accentPrimary = nixTheme?.primary ?? colors.primary;
+      tileContent = Row(
+        children: [
+          if (controlAffinity == NixTileControlAffinity.leading) ...[
+            switchWidget,
+            const SizedBox(width: 14),
+          ],
+          if (leading != null) ...[
+            IconTheme(
+              data: IconThemeData(
+                color: isInteractive
+                    ? (value ? accentPrimary : colors.onSurfaceVariant)
+                    : colors.onSurfaceVariant.withValues(alpha: 0.38),
+                size: 24.0,
+              ),
+              child: leading!,
             ),
-            child: leading!,
-          ),
-          const SizedBox(width: 14),
-        ],
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (title != null)
-                DefaultTextStyle(
-                  style: (theme.textTheme.bodyLarge ?? const TextStyle(fontSize: 16))
-                      .copyWith(
-                        fontWeight: FontWeight.w500,
-                        color: isInteractive
-                            ? colors.onSurface
-                            : colors.onSurface.withValues(alpha: 0.38),
-                      ),
-                  child: title!,
-                ),
-              if (subtitle != null) ...[
-                const SizedBox(height: 2),
-                DefaultTextStyle(
-                  style: (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 13))
-                      .copyWith(
-                        color: isInteractive
-                            ? colors.onSurfaceVariant
-                            : colors.onSurfaceVariant.withValues(alpha: 0.38),
-                      ),
-                  child: subtitle!,
-                ),
+            const SizedBox(width: 14),
+          ],
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (title != null)
+                  DefaultTextStyle(
+                    style:
+                        (theme.textTheme.bodyLarge ??
+                                const TextStyle(fontSize: 16))
+                            .copyWith(
+                              fontWeight: FontWeight.w500,
+                              color: isInteractive
+                                  ? colors.onSurface
+                                  : colors.onSurface.withValues(alpha: 0.38),
+                            ),
+                    child: title!,
+                  ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  DefaultTextStyle(
+                    style:
+                        (theme.textTheme.bodyMedium ??
+                                const TextStyle(fontSize: 13))
+                            .copyWith(
+                              color: isInteractive
+                                  ? colors.onSurfaceVariant
+                                  : colors.onSurfaceVariant.withValues(
+                                      alpha: 0.38,
+                                    ),
+                            ),
+                    child: subtitle!,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-        if (trailing != null) ...[
-          const SizedBox(width: 10),
-          trailing!,
+          if (trailing != null) ...[const SizedBox(width: 10), trailing!],
+          if (controlAffinity == NixTileControlAffinity.trailing) ...[
+            const SizedBox(width: 12),
+            switchWidget,
+          ],
         ],
-        if (controlAffinity == NixTileControlAffinity.trailing) ...[
-          const SizedBox(width: 12),
-          switchWidget,
-        ],
-      ],
-    );
+      );
+    }
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
-      curve: Curves.easeOutCubic,
+    return NixMotionContainer(
+      motion: NixMotion.expressive.scaleTo(const Duration(milliseconds: 220)),
       decoration: BoxDecoration(
         color: effectiveBgColor,
         borderRadius: computedRadius,
@@ -422,7 +425,7 @@ class NixSwitchTile extends StatelessWidget {
           onLongPress: isInteractive ? onLongPress : null,
           child: Padding(
             padding: contentPadding ?? padding,
-            child: child ?? defaultRow,
+            child: tileContent,
           ),
         ),
       ),
@@ -457,8 +460,12 @@ class NixSwitchList extends StatelessWidget {
     this.shrinkWrap = true,
     this.physics,
     this.controller,
-  })  : itemCount = null,
-        itemBuilder = null;
+    this.enableAppearAnimation = true,
+    this.transitionStyle = NixListTransitionStyle.nix,
+    this.transitionDuration = NixListPhysics.defaultTransitionDuration,
+    this.transitionStaggerDelay = NixListPhysics.defaultStaggerDelay,
+  }) : itemCount = null,
+       itemBuilder = null;
 
   /// Creates a lazily-constructed [NixSwitchList] using an [itemBuilder].
   const NixSwitchList.builder({
@@ -477,7 +484,11 @@ class NixSwitchList extends StatelessWidget {
     this.shrinkWrap = true,
     this.physics,
     this.controller,
-  })  : children = null;
+    this.enableAppearAnimation = true,
+    this.transitionStyle = NixListTransitionStyle.nix,
+    this.transitionDuration = NixListPhysics.defaultTransitionDuration,
+    this.transitionStaggerDelay = NixListPhysics.defaultStaggerDelay,
+  }) : children = null;
 
   /// The list of widgets (typically [NixSwitchTile]s) to display.
   final List<Widget>? children;
@@ -528,12 +539,23 @@ class NixSwitchList extends StatelessWidget {
   /// Optional controller for scrollable behavior.
   final ScrollController? controller;
 
+  /// Whether switch tiles animate in smoothly with a Nix stagger cascade.
+  final bool enableAppearAnimation;
+
+  /// Visual preset for tile appear animations.
+  final NixListTransitionStyle transitionStyle;
+
+  /// Duration of each tile's appear animation.
+  final Duration transitionDuration;
+
+  /// Stagger delay between consecutive tiles on appear.
+  final Duration transitionStaggerDelay;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final effectiveContainerColor =
-        containerColor ?? colors.surfaceContainer;
+    final effectiveContainerColor = containerColor ?? colors.surfaceContainer;
 
     final int total = children?.length ?? itemCount ?? 0;
 
@@ -542,24 +564,44 @@ class NixSwitchList extends StatelessWidget {
           ? children![index]
           : itemBuilder!(context, index);
 
-      return NixSwitchScope(
+      final Widget scoped = NixSwitchScope(
         index: index,
         totalCount: total,
         child: tile,
+      );
+
+      if (!enableAppearAnimation ||
+          transitionStyle == NixListTransitionStyle.none) {
+        return scoped;
+      }
+
+      return NixListItemTransition(
+        key: tile.key ?? ValueKey<String>('nix_switch_$index'),
+        style: transitionStyle,
+        duration: transitionDuration,
+        staggerDelay: index > 0
+            ? transitionStaggerDelay * math.min(index, 7)
+            : Duration.zero,
+        axis: scrollDirection,
+        enabled: enableAppearAnimation,
+        child: scoped,
       );
     }
 
     Widget content;
     if (shrinkWrap && physics == null && controller == null) {
-      // Clean, unconstrained column layout when embedded inside other scroll views:
-      content = Column(
+      // Clean, unconstrained Flex layout when embedded inside other scroll views:
+      content = Flex(
+        direction: scrollDirection,
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (int i = 0; i < total; i++) ...[
             buildTile(i),
             if (i < total - 1 && effectiveItemSpacing > 0)
-              SizedBox(height: effectiveItemSpacing),
+              scrollDirection == Axis.vertical
+                  ? SizedBox(height: effectiveItemSpacing)
+                  : SizedBox(width: effectiveItemSpacing),
           ],
         ],
       );
@@ -570,15 +612,17 @@ class NixSwitchList extends StatelessWidget {
         shrinkWrap: shrinkWrap,
         scrollDirection: scrollDirection,
         itemCount: total,
-        separatorBuilder: (context, index) =>
-            SizedBox(height: effectiveItemSpacing),
+        separatorBuilder: (context, index) => scrollDirection == Axis.vertical
+            ? SizedBox(height: effectiveItemSpacing)
+            : SizedBox(width: effectiveItemSpacing),
         itemBuilder: (context, index) => buildTile(index),
       );
     }
 
     Widget result;
     if (enableContainer) {
-      final BorderRadius effectiveContainerRadius = containerBorderRadius ??
+      final BorderRadius effectiveContainerRadius =
+          containerBorderRadius ??
           (total <= 1
               ? NixGeometry.pillBorderRadius
               : const BorderRadius.all(
@@ -591,10 +635,7 @@ class NixSwitchList extends StatelessWidget {
           borderRadius: effectiveContainerRadius,
           border: containerBorder,
         ),
-        child: Padding(
-          padding: containerPadding,
-          child: content,
-        ),
+        child: Padding(padding: containerPadding, child: content),
       );
     } else {
       result = content;
@@ -607,4 +648,3 @@ class NixSwitchList extends StatelessWidget {
     return result;
   }
 }
-

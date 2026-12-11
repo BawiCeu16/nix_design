@@ -36,12 +36,12 @@ class NixTabBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
+    final nixOverride = NixThemeData.maybeOverrideOf(context, theme);
     final colors = theme.colorScheme;
 
     final bg =
         backgroundColor ??
-        (nixTheme.surfaceContainer ??
+        (nixOverride?.surfaceContainer ??
             colors.surfaceContainerHighest.withValues(alpha: 0.5));
     final indColor =
         indicatorColor ??
@@ -49,41 +49,38 @@ class NixTabBar extends StatelessWidget implements PreferredSizeWidget {
             ? colors.surfaceContainerHigh
             : colors.surface);
 
-    final selectedFg = labelColor ?? (nixTheme.primary ?? colors.primary);
+    final selectedFg = labelColor ?? (nixOverride?.primary ?? colors.primary);
     final unselectedFg = unselectedLabelColor ?? colors.onSurfaceVariant;
 
-    return Container(
+    return SizedBox(
       height: height,
-      decoration: ShapeDecoration(color: bg, shape: NixGeometry.stadiumBorder),
-      child: TabBar(
-        controller: controller,
-        tabs: tabs,
-        isScrollable: isScrollable,
-        onTap: onTap,
-        indicatorSize: TabBarIndicatorSize.tab,
-        dividerColor: Colors.transparent,
-        splashBorderRadius: NixGeometry.pillBorderRadius,
-        labelColor: selectedFg,
-        unselectedLabelColor: unselectedFg,
-        labelStyle: const TextStyle(
-          fontWeight: FontWeight.w600,
-          fontSize: 13.5,
-        ),
-        unselectedLabelStyle: const TextStyle(
-          fontWeight: FontWeight.w500,
-          fontSize: 13.5,
-        ),
-        indicatorPadding: indicatorPadding,
-        indicator: ShapeDecoration(
-          color: indColor,
-          shape: NixGeometry.stadiumBorder,
-          // shadows: [
-          //   BoxShadow(
-          //     color: Colors.black.withValues(alpha: 0.08),
-          //     blurRadius: 4,
-          //     offset: const Offset(0, 1.5),
-          //   ),
-          // ],
+      child: Material(
+        color: bg,
+        shape: NixGeometry.stadiumBorder,
+        clipBehavior: Clip.antiAlias,
+        child: TabBar(
+          controller: controller,
+          tabs: tabs,
+          isScrollable: isScrollable,
+          onTap: onTap,
+          indicatorSize: TabBarIndicatorSize.tab,
+          dividerColor: Colors.transparent,
+          splashBorderRadius: NixGeometry.pillBorderRadius,
+          labelColor: selectedFg,
+          unselectedLabelColor: unselectedFg,
+          labelStyle: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 13.5,
+          ),
+          unselectedLabelStyle: const TextStyle(
+            fontWeight: FontWeight.w500,
+            fontSize: 13.5,
+          ),
+          indicatorPadding: indicatorPadding,
+          indicator: ShapeDecoration(
+            color: indColor,
+            shape: NixGeometry.stadiumBorder,
+          ),
         ),
       ),
     );

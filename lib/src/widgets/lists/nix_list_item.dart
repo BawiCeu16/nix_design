@@ -1,12 +1,17 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:motor/motor.dart';
 
+import '../../theme/nix_motion.dart';
 import '../../theme/nix_theme_data.dart';
+import '../common/nix_motion_widgets.dart';
 import 'nix_list_physics.dart';
 import 'nix_swipe_action.dart';
+import 'nix_swipe_action_button.dart';
 
 /// Communication scope between [NixListView] and its descendant [NixListItem]s.
 class NixListScope extends InheritedWidget {
@@ -37,12 +42,17 @@ class NixListScope extends InheritedWidget {
     required this.onCancelReorder,
     this.onSwipeUpdate,
     this.onSwipeEnd,
+    this.onItemDismissed,
     this.onItemSelect,
     this.onActionOpenChanged,
     this.swipeMode = NixSwipeMode.dismiss,
     this.swipeDirection = NixSwipeDirection.both,
+    this.actionButtonWidthRatio = 2.0 / 3.0,
+    this.swipePullLimit,
+    this.swipeOverPullLimit = 84.0,
     this.buildDefaultDragHandles = false,
     this.canReorderHandle = false,
+    this.outerItemRadius,
     required super.child,
   });
 
@@ -76,12 +86,17 @@ class NixListScope extends InheritedWidget {
   final VoidCallback? onCancelReorder;
   final void Function(int index, double offset)? onSwipeUpdate;
   final void Function(int index)? onSwipeEnd;
+  final void Function(int index)? onItemDismissed;
   final void Function(int index, bool selected)? onItemSelect;
   final void Function(int index, bool isOpen)? onActionOpenChanged;
   final NixSwipeMode swipeMode;
   final NixSwipeDirection swipeDirection;
+  final double actionButtonWidthRatio;
+  final double? swipePullLimit;
+  final double swipeOverPullLimit;
   final bool buildDefaultDragHandles;
   final bool canReorderHandle;
+  final double? outerItemRadius;
 
   static NixListScope? of(BuildContext context) {
     return context.dependOnInheritedWidgetOfExactType<NixListScope>();
@@ -110,8 +125,12 @@ class NixListScope extends InheritedWidget {
         isReordering != oldWidget.isReordering ||
         swipeMode != oldWidget.swipeMode ||
         swipeDirection != oldWidget.swipeDirection ||
+        actionButtonWidthRatio != oldWidget.actionButtonWidthRatio ||
+        swipePullLimit != oldWidget.swipePullLimit ||
+        swipeOverPullLimit != oldWidget.swipeOverPullLimit ||
         buildDefaultDragHandles != oldWidget.buildDefaultDragHandles ||
         canReorderHandle != oldWidget.canReorderHandle ||
+        outerItemRadius != oldWidget.outerItemRadius ||
         onActionOpenChanged != oldWidget.onActionOpenChanged;
   }
 }
@@ -165,9 +184,9 @@ class NixReorderDragListener extends StatelessWidget {
     final scope = NixListScope.of(context);
     final targetIndex = index ?? scope?.index;
     if (targetIndex == null) return;
-    final gestureSettings = MediaQuery.maybeGestureSettingsOf(context);
-    final recognizer = createRecognizer()..gestureSettings = gestureSettings;
     if (scope?.startItemDragReorder != null) {
+      final gestureSettings = MediaQuery.maybeGestureSettingsOf(context);
+      final recognizer = createRecognizer()..gestureSettings = gestureSettings;
       scope!.startItemDragReorder!(
         index: targetIndex,
         event: event,
@@ -265,13 +284,13 @@ class NixReorderHandle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     final Widget handleContent =
         child ??
         IconTheme(
           data: IconThemeData(
-            color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
+            color: Theme.of(
+              context,
+            ).colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
             size: 20.0,
           ),
           child: icon ?? const Icon(Icons.drag_handle_rounded),
@@ -325,6 +344,9 @@ class NixListItem extends StatefulWidget {
     this.secondaryActions,
     this.swipeMode,
     this.swipeDirection,
+    this.actionButtonWidthRatio,
+    this.swipePullLimit,
+    this.swipeOverPullLimit,
     this.backgroundColor,
     this.selectedBackgroundColor,
     this.activeBackgroundColor,
@@ -560,6 +582,24 @@ class NixListItem extends StatefulWidget {
   /// If null, falls back to [NixListScope.swipeDirection] or [NixSwipeDirection.both].
   final NixSwipeDirection? swipeDirection;
 
+  /// Width-to-height ratio for built-in swipe action buttons in
+  /// [NixSwipeMode.actions].
+  ///
+  /// If null, falls back to [NixListScope.actionButtonWidthRatio] or `2 / 3`.
+  final double? actionButtonWidthRatio;
+
+  /// Optional maximum horizontal swipe pull distance (in logical pixels) when
+  /// swiping in [NixSwipeMode.actions].
+  ///
+  /// If null, falls back to [NixListScope.swipePullLimit].
+  final double? swipePullLimit;
+
+  /// Maximum elastic over-pull distance beyond the resting action buttons width
+  /// in [NixSwipeMode.actions].
+  ///
+  /// If null, falls back to [NixListScope.swipeOverPullLimit] or `84.0`.
+  final double? swipeOverPullLimit;
+
   /// Normal background color. Defaults to [ColorScheme.surfaceContainerLow].
   final Color? backgroundColor;
 
@@ -632,21 +672,38 @@ class NixListItem extends StatefulWidget {
 
 class _NixListItemState extends State<NixListItem>
     with TickerProviderStateMixin {
-  double _swipeOffset = 0.0;
+  final ValueNotifier<double> _swipeOffsetNotifier = ValueNotifier<double>(0.0);
+  double get _swipeOffset => _swipeOffsetNotifier.value;
+  set _swipeOffset(double value) {
+    _swipeOffsetNotifier.value = value;
+  }
+
+  int _dragInitialSign = 0;
+  double _peakSwipeMagnitude = 0.0;
+  bool _isHorizontalDragging = false;
   bool _thresholdTriggered = false;
   bool _hasVibratedForSwipe = false;
   bool _isDismissed = false;
+  int? _dismissingActionIndex;
+  bool _isDismissAnimating = false;
+  bool _isActionInFlight = false;
   bool _isOpen = false;
   bool _isActionSwiping = false;
   bool _isReorderHandleTouched = false;
+  bool _wasSelectable = false;
+  NixListScope? _cachedScope;
+  bool _isElementActive = true;
+  int _resetMotionGeneration = 0;
 
-  late final AnimationController _resetController;
-  late Animation<double> _resetAnimation;
+  double _resetTargetOffset = 0.0;
+  SingleMotionController? _resetController;
+  BoundedSingleMotionController? _dismissExpandController;
+  BoundedSingleMotionController? _collapseController;
 
-  late final AnimationController _collapseController;
-  late Animation<double> _collapseAnimation;
+  late List<NixSwipeAction> _cachedPrimaryActions;
+  late List<NixSwipeAction> _cachedSecondaryActions;
 
-  List<NixSwipeAction> get _effectivePrimaryActions {
+  List<NixSwipeAction> _computePrimaryActions() {
     if (widget.primaryActions != null && widget.primaryActions!.isNotEmpty) {
       return widget.primaryActions!;
     }
@@ -667,7 +724,7 @@ class _NixListItemState extends State<NixListItem>
     return const [];
   }
 
-  List<NixSwipeAction> get _effectiveSecondaryActions {
+  List<NixSwipeAction> _computeSecondaryActions() {
     if (widget.secondaryActions != null &&
         widget.secondaryActions!.isNotEmpty) {
       return widget.secondaryActions!;
@@ -689,78 +746,213 @@ class _NixListItemState extends State<NixListItem>
     return const [];
   }
 
-  double _getButtonsWidth(int count, double itemWidth) {
-    if (count == 0) return 0.0;
-    const double perButton = 76.0;
-    return math.min(itemWidth * 0.75, perButton * count);
+  List<NixSwipeAction> get _effectivePrimaryActions => _cachedPrimaryActions;
+
+  List<NixSwipeAction> get _effectiveSecondaryActions => _cachedSecondaryActions;
+
+  static const double _actionOuterMargin = 4.0;
+  static const double _actionCardGap = 6.0;
+  static const double _actionButtonSpacing = 4.0;
+
+  bool _actionShowsLabel(NixSwipeAction action) {
+    return action.label != null &&
+        action.showLabel &&
+        action.labelPosition != NixSwipeLabelPosition.hidden;
+  }
+
+  NixListScope? get _safeScope => _cachedScope;
+
+  double _effectiveWidthRatio([NixListScope? scope]) {
+    final s = scope ?? _safeScope;
+    return widget.actionButtonWidthRatio ??
+        s?.actionButtonWidthRatio ??
+        (2.0 / 3.0);
+  }
+
+  double? _effectiveSwipePullLimit([NixListScope? scope]) {
+    final s = scope ?? _safeScope;
+    return widget.swipePullLimit ?? s?.swipePullLimit;
+  }
+
+  double _effectiveSwipeOverPullLimit([NixListScope? scope]) {
+    final s = scope ?? _safeScope;
+    return widget.swipeOverPullLimit ?? s?.swipeOverPullLimit ?? 84.0;
+  }
+
+  double get _currentItemHeight {
+    if (!mounted || !_isElementActive) return 56.0;
+    final renderBox = context.findRenderObject() as RenderBox?;
+    if (renderBox != null && renderBox.hasSize && renderBox.size.height > 0) {
+      return renderBox.size.height;
+    }
+    return 56.0;
+  }
+
+  List<double> _getRestingButtonWidths(
+    List<NixSwipeAction> actions,
+    double itemWidth,
+    double itemHeight,
+  ) {
+    if (actions.isEmpty) return const [];
+    final double ratio = _effectiveWidthRatio();
+    final double defaultBuiltInWidth = (itemHeight * ratio)
+        .clamp(24.0, math.max(24.0, itemWidth * 0.72))
+        .toDouble();
+    final List<double> rawWidths = actions.map<double>((action) {
+      if (action.width != null) return action.width!;
+      if (action.widthRatio != null) {
+        return (itemHeight * action.widthRatio!)
+            .clamp(24.0, math.max(24.0, itemWidth * 0.72))
+            .toDouble();
+      }
+      if (action.child != null || action.builder != null) {
+        return math.max(defaultBuiltInWidth, 48.0);
+      }
+      return defaultBuiltInWidth;
+    }).toList();
+
+    final double fixedOverhead =
+        _actionOuterMargin +
+        _actionCardGap +
+        (_actionButtonSpacing * (actions.length - 1));
+    final double? customPullLimit = _effectiveSwipePullLimit();
+    final double maxTotal = customPullLimit != null
+        ? math.min(itemWidth * 0.85, customPullLimit)
+        : (itemWidth * 0.82);
+    final double maxAllowedButtonsWidth = math.max(
+      24.0,
+      maxTotal - fixedOverhead,
+    );
+    final double sumRaw = rawWidths.fold(0.0, (a, b) => a + b);
+    if (sumRaw > maxAllowedButtonsWidth && sumRaw > 0) {
+      final scale = maxAllowedButtonsWidth / sumRaw;
+      return rawWidths.map((w) => w * scale).toList();
+    }
+    return rawWidths;
+  }
+
+  double _getButtonsWidth(
+    List<NixSwipeAction> actions,
+    double itemWidth, [
+    double? itemHeight,
+  ]) {
+    if (actions.isEmpty) return 0.0;
+    final h = itemHeight ?? _currentItemHeight;
+    final widths = _getRestingButtonWidths(actions, itemWidth, h);
+    final sumWidths = widths.fold(0.0, (a, b) => a + b);
+    return _actionOuterMargin +
+        _actionCardGap +
+        sumWidths +
+        (_actionButtonSpacing * (actions.length - 1));
+  }
+
+  SingleMotionController _ensureResetController() {
+    if (_resetController != null) return _resetController!;
+    final controller = SingleMotionController(
+      vsync: this,
+      motion: NixMotion.swipeClose,
+      initialValue: 0.0,
+      velocityTracking: const VelocityTracking.off(),
+    );
+    controller.addListener(() {
+      if (!mounted || !_isElementActive) return;
+      final previous = _swipeOffset;
+      final next = controller.value;
+      _swipeOffset = next;
+      // Rebuild outer item only when active/threshold boundary toggles (corner radius / tap state).
+      if ((previous.abs() > 1.5) != (next.abs() > 1.5)) {
+        setState(() {});
+      }
+      if (controller.isAnimating && !_isDismissed) {
+        final scope = _safeScope;
+        scope?.onSwipeUpdate?.call(scope.index, next);
+      }
+    });
+    return _resetController = controller;
+  }
+
+  BoundedSingleMotionController _ensureDismissExpandController() {
+    if (_dismissExpandController != null) return _dismissExpandController!;
+    return _dismissExpandController = BoundedSingleMotionController(
+      vsync: this,
+      motion: NixMotion.swipeDismiss,
+      initialValue: 0.0,
+      velocityTracking: const VelocityTracking.off(),
+    );
+  }
+
+  BoundedSingleMotionController _ensureCollapseController() {
+    if (_collapseController != null) return _collapseController!;
+    return _collapseController = BoundedSingleMotionController(
+      vsync: this,
+      motion: NixMotion.swipeDismiss,
+      initialValue: 0.0,
+      velocityTracking: const VelocityTracking.off(),
+    );
   }
 
   @override
   void initState() {
     super.initState();
-    _resetController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 320),
-    );
-    _resetAnimation = const AlwaysStoppedAnimation(0.0);
+    _cachedPrimaryActions = _computePrimaryActions();
+    _cachedSecondaryActions = _computeSecondaryActions();
+  }
 
-    _resetController.addListener(() {
-      if (mounted) {
-        setState(() {
-          _swipeOffset = _resetAnimation.value;
-        });
-      }
-      if (_resetController.isAnimating && !_isDismissed) {
-        final scope = NixListScope.of(context);
-        scope?.onSwipeUpdate?.call(scope.index, _resetAnimation.value);
-      }
-    });
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isElementActive = true;
+    _cachedScope = NixListScope.of(context);
+  }
 
-    _resetController.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        final scope = NixListScope.of(context);
-        final mode =
-            widget.swipeMode ?? scope?.swipeMode ?? NixSwipeMode.dismiss;
-        if (!_isDismissed && mode == NixSwipeMode.actions) {
-          final nowOpen = _swipeOffset.abs() > 1.0;
-          if (mounted) {
-            setState(() {
-              _isOpen = nowOpen;
-              if (!nowOpen) _isActionSwiping = false;
-            });
-          }
-          scope?.onActionOpenChanged?.call(scope.index, nowOpen);
-        } else {
-          if (mounted) {
-            setState(() {
-              _isOpen = false;
-              _isActionSwiping = false;
-            });
-          }
-          scope?.onActionOpenChanged?.call(scope.index, false);
-        }
-        scope?.onSwipeEnd?.call(scope.index);
-      }
-    });
+  @override
+  void activate() {
+    super.activate();
+    _isElementActive = true;
+  }
 
-    _collapseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 260),
-    );
-    _collapseAnimation = CurvedAnimation(
-      parent: _collapseController,
-      curve: Curves.easeOutCubic,
-    );
+  @override
+  void deactivate() {
+    _isElementActive = false;
+    super.deactivate();
   }
 
   @override
   void didUpdateWidget(covariant NixListItem oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // If widget was reused in the element tree, reset dismissed/collapsed state
-    if (_isDismissed && !_collapseController.isAnimating) {
+    if (widget.primaryActions != oldWidget.primaryActions ||
+        widget.leftAction != oldWidget.leftAction ||
+        widget.onSwipeRight != oldWidget.onSwipeRight ||
+        widget.confirmSwipeRight != oldWidget.confirmSwipeRight) {
+      _cachedPrimaryActions = _computePrimaryActions();
+    }
+    if (widget.secondaryActions != oldWidget.secondaryActions ||
+        widget.rightAction != oldWidget.rightAction ||
+        widget.onSwipeLeft != oldWidget.onSwipeLeft ||
+        widget.confirmSwipeLeft != oldWidget.confirmSwipeLeft) {
+      _cachedSecondaryActions = _computeSecondaryActions();
+    }
+
+    final isDismissSequenceAnimating =
+        _isDismissAnimating ||
+        (_resetController?.isAnimating ?? false) ||
+        (_dismissExpandController?.isAnimating ?? false) ||
+        (_collapseController?.isAnimating ?? false);
+    // If widget was reused in the element tree, reset dismissed/collapsed state.
+    if (_isDismissed && !isDismissSequenceAnimating) {
       _isDismissed = false;
-      _collapseController.reset();
+      _dismissingActionIndex = null;
+      _isActionInFlight = false;
+      if (_dismissExpandController != null) {
+        _dismissExpandController!.value = 0.0;
+      }
+      if (_collapseController != null) {
+        _collapseController!.value = 0.0;
+      }
       _swipeOffset = 0.0;
+      _dragInitialSign = 0;
+      _peakSwipeMagnitude = 0.0;
+      _isHorizontalDragging = false;
       _thresholdTriggered = false;
       _isOpen = false;
       _isActionSwiping = false;
@@ -769,15 +961,18 @@ class _NixListItemState extends State<NixListItem>
 
   @override
   void dispose() {
-    _resetController.dispose();
-    _collapseController.dispose();
+    _resetMotionGeneration++;
+    _resetController?.dispose();
+    _dismissExpandController?.dispose();
+    _collapseController?.dispose();
+    _swipeOffsetNotifier.dispose();
     super.dispose();
   }
 
   void _onHorizontalDragStart(DragStartDetails details) {
     if (!widget.enabled || _isDismissed) return;
     if (_isReorderHandleTouched) return;
-    final scope = NixListScope.of(context);
+    final scope = _safeScope;
     if (scope?.isReordering == true || scope?.isDragged == true) return;
 
     final isEffectiveSelected =
@@ -787,6 +982,7 @@ class _NixListItemState extends State<NixListItem>
     // In default select cannot swipe, only in play or normal unselected!
     if (isEffectiveSelected || isEffectiveSelectable) return;
 
+    _isHorizontalDragging = false;
     final mode = widget.swipeMode ?? scope?.swipeMode ?? NixSwipeMode.dismiss;
     if (mode == NixSwipeMode.actions) {
       _isActionSwiping = true;
@@ -797,15 +993,21 @@ class _NixListItemState extends State<NixListItem>
 
     // Explicitly cancel any pending long-press reorder so horizontal swipe is isolated
     scope?.onCancelReorder?.call();
-    if (_resetController.isAnimating) {
-      _resetController.stop();
+    if (_resetController?.isAnimating ?? false) {
+      _resetController!.stop();
+      _swipeOffset = _resetController!.value;
     }
+    _isHorizontalDragging = true;
+    _dragInitialSign = _swipeOffset.abs() > 1.0
+        ? (_swipeOffset > 0 ? 1 : -1)
+        : 0;
+    _peakSwipeMagnitude = _swipeOffset.abs();
   }
 
   void _onHorizontalDragUpdate(DragUpdateDetails details, double itemWidth) {
     if (!widget.enabled || _isDismissed) return;
     if (_isReorderHandleTouched) return;
-    final scope = NixListScope.of(context);
+    final scope = _safeScope;
     if (scope?.isReordering == true || scope?.isDragged == true) return;
 
     final isEffectiveSelected =
@@ -844,9 +1046,10 @@ class _NixListItemState extends State<NixListItem>
       return;
     }
 
-    // Check action availability
-    if (_swipeOffset <= 0 && dx > 0 && primaryActions.isEmpty) return;
-    if (_swipeOffset >= 0 && dx < 0 && secondaryActions.isEmpty) return;
+    // Prevent starting a swipe into an unconfigured side while still allowing
+    // dragging back toward 0.0 from an active offset.
+    if (_swipeOffset >= 0 && dx > 0 && primaryActions.isEmpty) return;
+    if (_swipeOffset <= 0 && dx < 0 && secondaryActions.isEmpty) return;
 
     double newOffset = _swipeOffset + dx;
 
@@ -860,19 +1063,45 @@ class _NixListItemState extends State<NixListItem>
     if (newOffset > 0 && primaryActions.isEmpty) newOffset = 0.0;
     if (newOffset < 0 && secondaryActions.isEmpty) newOffset = 0.0;
 
+    // Commit to a side once past initial slop so swiping back to cancel stops
+    // cleanly at center (0.0) instead of overshooting into the opposite action.
+    if (_dragInitialSign == 0 && newOffset.abs() > 12.0) {
+      _dragInitialSign = newOffset > 0 ? 1 : -1;
+    } else if (_dragInitialSign > 0 && newOffset < 0.0) {
+      newOffset = 0.0;
+    } else if (_dragInitialSign < 0 && newOffset > 0.0) {
+      newOffset = 0.0;
+    }
+    _peakSwipeMagnitude = math.max(_peakSwipeMagnitude, newOffset.abs());
+
+    final bool wasSwiping = _swipeOffset.abs() > 1.5;
+    final bool wasThresholdCrossed = _thresholdTriggered;
+
     if (mode == NixSwipeMode.actions) {
       final double maxOpenWidth = newOffset > 0
-          ? _getButtonsWidth(primaryActions.length, itemWidth)
-          : _getButtonsWidth(secondaryActions.length, itemWidth);
+          ? _getButtonsWidth(primaryActions, itemWidth)
+          : _getButtonsWidth(secondaryActions, itemWidth);
+      final double overAllowance = math.max(
+        0.0,
+        _effectiveSwipeOverPullLimit(scope),
+      );
+      final double? customPullLimit = _effectiveSwipePullLimit(scope);
+      final double hardPullCap = customPullLimit != null
+          ? math.max(maxOpenWidth, math.min(customPullLimit, itemWidth - 8.0))
+          : (itemWidth * 0.94);
+      final double maxTotalPull = math.min(
+        maxOpenWidth + overAllowance,
+        hardPullCap,
+      );
+      final double maxOverPull = math.max(0.0, maxTotalPull - maxOpenWidth);
 
-      // Damp drag past max reveal width
-      if (newOffset > maxOpenWidth) {
-        final over = newOffset - maxOpenWidth;
-        newOffset = maxOpenWidth + (over * 0.25);
-      } else if (newOffset < -maxOpenWidth) {
-        final over = -maxOpenWidth - newOffset;
-        newOffset = -maxOpenWidth - (over * 0.25);
-      }
+      newOffset = _applyOverPullResistance(
+        newOffset: newOffset,
+        currentOffset: _swipeOffset,
+        delta: dx,
+        maxOpenWidth: maxOpenWidth,
+        maxOverPull: maxOverPull,
+      );
     } else {
       // In dismiss mode, slide freely all the way through across the screen!
       newOffset = newOffset.clamp(-itemWidth * 1.35, itemWidth * 1.35);
@@ -902,11 +1131,50 @@ class _NixListItemState extends State<NixListItem>
       }
     }
 
-    setState(() {
-      _swipeOffset = newOffset;
-    });
+    _swipeOffset = newOffset;
+    if (wasSwiping != (newOffset.abs() > 1.5) ||
+        wasThresholdCrossed != _thresholdTriggered) {
+      setState(() {});
+    }
 
     scope?.onSwipeUpdate?.call(scope.index, _swipeOffset);
+  }
+
+  double _applyOverPullResistance({
+    required double newOffset,
+    required double currentOffset,
+    required double delta,
+    required double maxOpenWidth,
+    required double maxOverPull,
+  }) {
+    final absNew = newOffset.abs();
+    if (absNew <= maxOpenWidth) return newOffset;
+    final sign = newOffset >= 0 ? 1.0 : -1.0;
+    final signedCurrent = currentOffset * sign;
+    final signedDelta = delta * sign;
+    double mag;
+    if (signedCurrent <= maxOpenWidth) {
+      final over = absNew - maxOpenWidth;
+      mag = maxOpenWidth + (over / (1.0 + (over / 88.0)));
+    } else if (signedDelta > 0) {
+      final currentOver = signedCurrent - maxOpenWidth;
+      final resistance = 1.0 / (1.0 + (currentOver / 44.0));
+      mag = signedCurrent + (signedDelta * resistance.clamp(0.08, 1.0));
+    } else {
+      mag = absNew;
+    }
+    return sign * math.min(maxOpenWidth + maxOverPull, mag);
+  }
+
+  double _computeReleaseVelocity(
+    double rawVelocity,
+    double start,
+    double target,
+  ) {
+    final delta = target - start;
+    if (delta.abs() < 0.5 || rawVelocity.abs() < 10.0) return 0.0;
+    if (delta.sign != rawVelocity.sign) return 0.0;
+    return (rawVelocity * 0.35).clamp(-360.0, 360.0);
   }
 
   Future<void> _onHorizontalDragEnd(
@@ -915,7 +1183,7 @@ class _NixListItemState extends State<NixListItem>
   ) async {
     if (!widget.enabled || _isDismissed) return;
     if (_isReorderHandleTouched) return;
-    final scope = NixListScope.of(context);
+    final scope = _safeScope;
     final isEffectiveSelected =
         widget.isSelected || (scope?.isSelected ?? false);
     final isEffectiveSelectable =
@@ -923,6 +1191,7 @@ class _NixListItemState extends State<NixListItem>
     // In default select cannot swipe, only in play or normal unselected!
     if (isEffectiveSelected || isEffectiveSelectable) return;
 
+    _isHorizontalDragging = false;
     final mode = widget.swipeMode ?? scope?.swipeMode ?? NixSwipeMode.dismiss;
     final velocity = details.primaryVelocity ?? 0.0;
     final primaryActions = _effectivePrimaryActions;
@@ -930,47 +1199,74 @@ class _NixListItemState extends State<NixListItem>
 
     if (mode == NixSwipeMode.actions) {
       if (_swipeOffset > 0 && primaryActions.isNotEmpty) {
-        final openWidth = _getButtonsWidth(primaryActions.length, itemWidth);
-        final shouldOpen = velocity > 200 || _swipeOffset >= openWidth * 0.45;
+        final openWidth = _getButtonsWidth(primaryActions, itemWidth);
+        final pullBackDistance = _peakSwipeMagnitude - _swipeOffset.abs();
+        final pulledBackToClose =
+            _swipeOffset.abs() < openWidth * 0.85 &&
+            pullBackDistance > 16.0 &&
+            velocity < 150.0;
+        final shouldClose = velocity < -100 || pulledBackToClose;
+        final shouldOpen =
+            !shouldClose &&
+            (velocity > 200 || _swipeOffset >= openWidth * 0.45);
         if (shouldOpen) {
-          _animateTo(openWidth);
+          _animateTo(openWidth, velocity: velocity);
         } else {
-          _animateTo(0.0);
+          _animateTo(0.0, velocity: velocity);
         }
       } else if (_swipeOffset < 0 && secondaryActions.isNotEmpty) {
-        final openWidth = _getButtonsWidth(secondaryActions.length, itemWidth);
+        final openWidth = _getButtonsWidth(secondaryActions, itemWidth);
+        final pullBackDistance = _peakSwipeMagnitude - _swipeOffset.abs();
+        final pulledBackToClose =
+            _swipeOffset.abs() < openWidth * 0.85 &&
+            pullBackDistance > 16.0 &&
+            velocity > -150.0;
+        final shouldClose = velocity > 100 || pulledBackToClose;
         final shouldOpen =
-            velocity < -200 || _swipeOffset.abs() >= openWidth * 0.45;
+            !shouldClose &&
+            (velocity < -200 || _swipeOffset.abs() >= openWidth * 0.45);
         if (shouldOpen) {
-          _animateTo(-openWidth);
+          _animateTo(-openWidth, velocity: velocity);
         } else {
-          _animateTo(0.0);
+          _animateTo(0.0, velocity: velocity);
         }
       } else {
-        _animateTo(0.0);
+        _animateTo(0.0, velocity: velocity);
       }
       return;
     }
 
     // Dismiss mode
-    final activeAction = _swipeOffset > 0
-        ? (primaryActions.isNotEmpty ? primaryActions.first : null)
-        : (secondaryActions.isNotEmpty ? secondaryActions.first : null);
+    final bool crossedZeroDuringCancel =
+        _dragInitialSign != 0 &&
+        (_swipeOffset == 0.0 || _swipeOffset.sign != _dragInitialSign);
+    final activeAction = (!crossedZeroDuringCancel && _swipeOffset != 0.0)
+        ? (_swipeOffset > 0
+              ? (primaryActions.isNotEmpty ? primaryActions.first : null)
+              : (secondaryActions.isNotEmpty ? secondaryActions.first : null))
+        : null;
 
     if (activeAction != null) {
       final thresholdPx = itemWidth * activeAction.threshold;
-      final isFling =
+      final isFlingOutward =
           (_swipeOffset > 0 && velocity > 400) ||
           (_swipeOffset < 0 && velocity < -400);
+      final isMovingInwardToCancel =
+          (_swipeOffset > 0 && velocity < -100) ||
+          (_swipeOffset < 0 && velocity > 100);
+      final pullBackDistance = _peakSwipeMagnitude - _swipeOffset.abs();
+      final pulledBackToCancel = pullBackDistance > 16.0 && !isFlingOutward;
       final isCrossed = _swipeOffset.abs() >= thresholdPx;
 
-      if (isCrossed || isFling) {
+      if (!isMovingInwardToCancel &&
+          !pulledBackToCancel &&
+          (isCrossed || isFlingOutward)) {
         // Fast swipe / fling catch: vibrate if not already vibrated during drag update
         if (!_hasVibratedForSwipe) {
           _thresholdTriggered = true;
           _hasVibratedForSwipe = true;
           if (activeAction.hapticFeedback) {
-            HapticFeedback.mediumImpact();
+            unawaited(HapticFeedback.mediumImpact());
           }
         }
 
@@ -979,7 +1275,7 @@ class _NixListItemState extends State<NixListItem>
           if (activeAction.confirmDismiss != null) {
             canDismiss = await activeAction.confirmDismiss!();
           }
-          if (!mounted) return;
+          if (!mounted || !_isElementActive) return;
 
           if (canDismiss) {
             await _slideOutAndDismiss(itemWidth, activeAction);
@@ -993,20 +1289,37 @@ class _NixListItemState extends State<NixListItem>
     }
 
     // Spring back to center
-    _resetSpringBack();
+    if (mounted && _isElementActive) {
+      _resetSpringBack();
+    }
   }
 
-  void _animateTo(double target) {
+  void _animateTo(double target, {double velocity = 0.0}) {
+    if (!mounted || !_isElementActive) return;
     _thresholdTriggered = false;
     _hasVibratedForSwipe = false;
-    if (_resetController.isAnimating) {
-      _resetController.stop();
+    if (target.abs() <= 0.5) {
+      _dragInitialSign = 0;
+      _peakSwipeMagnitude = 0.0;
     }
-    _resetAnimation = Tween<double>(begin: _swipeOffset, end: target).animate(
-      CurvedAnimation(parent: _resetController, curve: const NixSpringCurve()),
+    final resetController = _ensureResetController();
+    final gen = ++_resetMotionGeneration;
+    if (resetController.isAnimating) {
+      resetController.stop(canceled: true);
+    }
+    final scope = _safeScope;
+    final bool isClosing = target.abs() <= 0.5;
+    final double releaseVelocity = _computeReleaseVelocity(
+      velocity,
+      _swipeOffset,
+      target,
     );
+    _resetTargetOffset = target;
+    resetController.value = _swipeOffset;
+    resetController.motion = isClosing
+        ? NixMotion.swipeClose
+        : NixMotion.swipeOpen;
 
-    final scope = NixListScope.of(context);
     final willBeOpen = target.abs() > 1.0;
     if (_isOpen != willBeOpen) {
       setState(() {
@@ -1016,68 +1329,150 @@ class _NixListItemState extends State<NixListItem>
       scope?.onActionOpenChanged?.call(scope.index, willBeOpen);
     }
 
-    _resetController.forward(from: 0.0);
+    resetController.animateTo(target, withVelocity: releaseVelocity).then((_) {
+      if (gen != _resetMotionGeneration || !mounted || !_isElementActive) {
+        return;
+      }
+      final currentScope = _safeScope;
+      final mode =
+          widget.swipeMode ?? currentScope?.swipeMode ?? NixSwipeMode.dismiss;
+      if (!_isDismissed && (_swipeOffset - _resetTargetOffset).abs() <= 1.0) {
+        _swipeOffset = _resetTargetOffset;
+      }
+      if (!_isDismissed && mode == NixSwipeMode.actions) {
+        final nowOpen = _swipeOffset.abs() > 1.0;
+        if (_isOpen != nowOpen || (!nowOpen && _isActionSwiping)) {
+          setState(() {
+            _isOpen = nowOpen;
+            if (!nowOpen) _isActionSwiping = false;
+          });
+        } else {
+          setState(() {});
+        }
+        currentScope?.onActionOpenChanged?.call(currentScope.index, nowOpen);
+      } else {
+        if (_isOpen || _isActionSwiping) {
+          setState(() {
+            _isOpen = false;
+            _isActionSwiping = false;
+          });
+        } else {
+          setState(() {});
+        }
+        currentScope?.onActionOpenChanged?.call(currentScope.index, false);
+      }
+      currentScope?.onSwipeEnd?.call(currentScope.index);
+    });
   }
 
   Future<void> _slideOutAndDismiss(
     double itemWidth,
-    NixSwipeAction action,
-  ) async {
-    setState(() {
-      _isDismissed = true;
-      _isOpen = false;
-      _isActionSwiping = false;
-      _thresholdTriggered = false;
-      _hasVibratedForSwipe = false;
-    });
-    final scope = NixListScope.of(context);
-    scope?.onActionOpenChanged?.call(scope.index, false);
-    scope?.onSwipeEnd?.call(scope.index);
+    NixSwipeAction action, {
+    int? triggeredActionIndex,
+  }) async {
+    if (!mounted || !_isElementActive) return;
+    _isDismissAnimating = true;
+    try {
+      setState(() {
+        _isDismissed = true;
+        _dismissingActionIndex = triggeredActionIndex;
+        _isOpen = false;
+        _isActionSwiping = false;
+        _thresholdTriggered = false;
+        _hasVibratedForSwipe = false;
+      });
+      final scope = _safeScope;
+      scope?.onActionOpenChanged?.call(scope.index, false);
+      scope?.onSwipeEnd?.call(scope.index);
 
-    if (_resetController.isAnimating) {
-      _resetController.stop();
+      final resetController = _ensureResetController();
+      final gen = ++_resetMotionGeneration;
+      if (resetController.isAnimating) {
+        unawaited(resetController.stop(canceled: true));
+      }
+      final dismissExpandController = triggeredActionIndex != null
+          ? _ensureDismissExpandController()
+          : _dismissExpandController;
+      if (dismissExpandController != null &&
+          dismissExpandController.isAnimating) {
+        unawaited(dismissExpandController.stop(canceled: true));
+      }
+
+      // Smoothly glide card off-screen while the pressed/deleted button expands to take all.
+      final targetOffset = _swipeOffset >= 0
+          ? itemWidth * 1.15
+          : -itemWidth * 1.15;
+      _resetTargetOffset = targetOffset;
+      resetController.value = _swipeOffset;
+      resetController.motion = NixMotion.swipeDismissSlide;
+      final slideFuture = resetController.animateTo(targetOffset);
+
+      if (triggeredActionIndex != null && dismissExpandController != null) {
+        dismissExpandController.value = 0.0;
+        dismissExpandController.motion = NixMotion.swipeDismiss;
+        final expandFuture = dismissExpandController.animateTo(1.0);
+        await Future.wait([slideFuture, expandFuture]);
+      } else {
+        await slideFuture;
+      }
+      if (gen != _resetMotionGeneration || !mounted || !_isElementActive) {
+        return;
+      }
+
+      // Smoothly collapse height with critically-damped motor physics.
+      final collapseController = _ensureCollapseController();
+      collapseController.value = 0.0;
+      collapseController.motion = NixMotion.swipeDismiss;
+      await collapseController.animateTo(1.0);
+      if (!mounted || !_isElementActive) return;
+      setState(() {});
+
+      final afterScope = _safeScope;
+      afterScope?.onActionOpenChanged?.call(afterScope.index, false);
+      afterScope?.onSwipeEnd?.call(afterScope.index);
+      afterScope?.onItemDismissed?.call(afterScope.index);
+
+      action.onTriggered();
+    } finally {
+      _isDismissAnimating = false;
     }
-
-    // Smoothly glide completely off-screen
-    final targetOffset = _swipeOffset > 0
-        ? itemWidth * 1.30
-        : -itemWidth * 1.30;
-    _resetAnimation = Tween<double>(begin: _swipeOffset, end: targetOffset)
-        .animate(
-          CurvedAnimation(parent: _resetController, curve: Curves.easeOutCubic),
-        );
-    await _resetController.forward(from: 0.0);
-    if (!mounted) return;
-
-    // Smoothly collapse height
-    await _collapseController.forward(from: 0.0);
-    if (!mounted) return;
-
-    final afterScope = NixListScope.of(context);
-    afterScope?.onActionOpenChanged?.call(afterScope.index, false);
-    afterScope?.onSwipeEnd?.call(afterScope.index);
-
-    action.onTriggered();
   }
 
   void _resetSpringBack() {
+    _dragInitialSign = 0;
+    _peakSwipeMagnitude = 0.0;
     _thresholdTriggered = false;
     _hasVibratedForSwipe = false;
+    if (_swipeOffset.abs() <= 0.25 &&
+        !(_resetController?.isAnimating ?? false)) {
+      _swipeOffset = 0.0;
+      if (_isOpen || _isActionSwiping) {
+        setState(() {
+          _isOpen = false;
+          _isActionSwiping = false;
+        });
+      }
+      final scope = _safeScope;
+      scope?.onActionOpenChanged?.call(scope.index, false);
+      scope?.onSwipeEnd?.call(scope.index);
+      return;
+    }
     _animateTo(0.0);
   }
 
   void _handleTap() {
     if (!widget.enabled || _isReorderHandleTouched) return;
-    final scope = NixListScope.of(context);
+    final scope = _safeScope;
     final mode = widget.swipeMode ?? scope?.swipeMode ?? NixSwipeMode.dismiss;
-    final currentOffset = _resetController.isAnimating
-        ? _resetAnimation.value
+    final currentOffset = (_resetController?.isAnimating ?? false)
+        ? _resetController!.value
         : _swipeOffset;
-    final isActionTriggered = mode == NixSwipeMode.actions &&
+    final isActionTriggered =
+        mode == NixSwipeMode.actions &&
         (_isOpen ||
-         _isActionSwiping ||
-         currentOffset.abs() > 1.0 ||
-         _swipeOffset.abs() > 1.0);
+            _isActionSwiping ||
+            currentOffset.abs() > 1.0 ||
+            _swipeOffset.abs() > 1.0);
 
     if (_isOpen || _swipeOffset.abs() > 1.0 || isActionTriggered) {
       // Tap closes revealed actions
@@ -1111,35 +1506,49 @@ class _NixListItemState extends State<NixListItem>
 
   @override
   Widget build(BuildContext context) {
-    if (_isDismissed && _collapseController.isCompleted) {
+    final collapseController = _collapseController;
+    if (_isDismissed &&
+        collapseController != null &&
+        !collapseController.isAnimating &&
+        collapseController.value >= 0.999) {
       return const SizedBox.shrink();
     }
 
     final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
+    final nixTheme = NixThemeData.maybeOverrideOf(context);
     final colors = theme.colorScheme;
     final scope = NixListScope.of(context);
+    _cachedScope = scope;
 
-    final currentOffset = _resetController.isAnimating
-        ? _resetAnimation.value
+    final currentOffset = (_resetController?.isAnimating ?? false)
+        ? _resetController!.value
         : _swipeOffset;
     final isCurrentlySwiping = currentOffset.abs() > 1.5;
 
     final mode = widget.swipeMode ?? scope?.swipeMode ?? NixSwipeMode.dismiss;
-    final isActionSwipeTriggered = mode == NixSwipeMode.actions &&
+    final isActionSwipeTriggered =
+        mode == NixSwipeMode.actions &&
         (_isOpen ||
             _isActionSwiping ||
             currentOffset.abs() > 1.0 ||
             _swipeOffset.abs() > 1.0);
 
-    final isEffectivePlaying = !isActionSwipeTriggered &&
+    final isEffectivePlaying =
+        !isActionSwipeTriggered &&
         (widget.isPlaying || widget.isActive || (scope?.isPlaying ?? false));
-    final isEffectiveSelected = !isActionSwipeTriggered &&
+    final isEffectiveSelected =
+        !isActionSwipeTriggered &&
         (widget.isSelected || (scope?.isSelected ?? false));
-    final isEffectiveSelectable = !isActionSwipeTriggered &&
+    final isEffectiveSelectable =
+        !isActionSwipeTriggered &&
         (widget.isSelectable || (scope?.isSelectable ?? false));
 
     final isDragged = (scope?.isDragged ?? false);
+
+    final double resolvedOuterRadius =
+        scope?.outerItemRadius ??
+        nixTheme?.listOuterRadius ??
+        NixListPhysics.outerItemRadius;
 
     // Compute dynamic segmented corner radius
     final BorderRadius computedRadius;
@@ -1150,8 +1559,8 @@ class _NixListItemState extends State<NixListItem>
     } else if (isEffectivePlaying && widget.activeBorderRadius != null) {
       computedRadius = widget.activeBorderRadius!;
     } else if (isDragged || isCurrentlySwiping) {
-      computedRadius = const BorderRadius.all(
-        Radius.circular(NixListPhysics.outerItemRadius),
+      computedRadius = BorderRadius.all(
+        Radius.circular(resolvedOuterRadius),
       );
     } else {
       computedRadius = NixListPhysics.computeSegmentedRadius(
@@ -1164,6 +1573,8 @@ class _NixListItemState extends State<NixListItem>
         nextDetached: scope?.nextDetached ?? false,
         prevSameState: scope?.prevSameState ?? false,
         nextSameState: scope?.nextSameState ?? false,
+        outerRadius: resolvedOuterRadius,
+        detachedRadius: resolvedOuterRadius,
       );
     }
 
@@ -1171,9 +1582,10 @@ class _NixListItemState extends State<NixListItem>
     final baseColor = widget.backgroundColor ?? colors.surfaceContainerLow;
     Color effectiveBgColor;
     if (isEffectiveSelected || isEffectivePlaying) {
-      final selectedTint = widget.selectedBackgroundColor ??
+      final selectedTint =
+          widget.selectedBackgroundColor ??
           widget.activeBackgroundColor ??
-          (nixTheme.primary ?? colors.primary).withValues(alpha: 0.16);
+          (nixTheme?.primary ?? colors.primary).withValues(alpha: 0.16);
       effectiveBgColor = selectedTint.a >= 1.0
           ? selectedTint
           : Color.alphaBlend(selectedTint, baseColor);
@@ -1215,222 +1627,285 @@ class _NixListItemState extends State<NixListItem>
             ),
           ]
         : (effectiveElevation > 0
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.10),
-                  blurRadius: effectiveElevation * 2.5,
-                  offset: Offset(0, effectiveElevation),
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.10),
+                    blurRadius: effectiveElevation * 2.5,
+                    offset: Offset(0, effectiveElevation),
+                  ),
+                ]
+              : null);
+
+    final List<NixSwipeAction> primaryActions = _effectivePrimaryActions;
+    final List<NixSwipeAction> secondaryActions = _effectiveSecondaryActions;
+    final NixSwipeDirection effectiveSwipeDirection =
+        widget.swipeDirection ??
+        scope?.swipeDirection ??
+        NixSwipeDirection.both;
+    final bool hasSwipeActions =
+        primaryActions.isNotEmpty || secondaryActions.isNotEmpty;
+    final bool canAcceptSwipeGesture =
+        widget.enabled &&
+        !_isDismissed &&
+        effectiveSwipeDirection != NixSwipeDirection.disabled &&
+        !isEffectiveSelected &&
+        !isEffectiveSelectable &&
+        ((primaryActions.isNotEmpty &&
+                (effectiveSwipeDirection == NixSwipeDirection.both ||
+                    effectiveSwipeDirection == NixSwipeDirection.rightOnly)) ||
+            (secondaryActions.isNotEmpty &&
+                (effectiveSwipeDirection == NixSwipeDirection.both ||
+                    effectiveSwipeDirection == NixSwipeDirection.leftOnly)) ||
+            _isOpen ||
+            currentOffset.abs() > 0.5);
+    final bool needsSwipeLayer =
+        canAcceptSwipeGesture ||
+        _isDismissed ||
+        _isDismissAnimating ||
+        _isOpen ||
+        currentOffset.abs() > 0.5;
+
+    if (isEffectiveSelectable) {
+      _wasSelectable = true;
+    }
+
+    Widget buildItemTree(double? itemWidth) {
+      final itemCanReorder = !isActionSwipeTriggered && widget.canReorder;
+      final canReorderHandle =
+          (scope?.canReorderHandle ?? false) && itemCanReorder;
+      Widget? effectiveReorderHandle = widget.reorderHandle;
+      if (effectiveReorderHandle == null &&
+          (scope?.buildDefaultDragHandles ?? false) &&
+          canReorderHandle) {
+        effectiveReorderHandle = const NixReorderHandle();
+      } else if (effectiveReorderHandle != null &&
+          (!itemCanReorder || isActionSwipeTriggered)) {
+        effectiveReorderHandle = IgnorePointer(child: effectiveReorderHandle);
+      }
+
+      Widget? selectionIndicatorWidget;
+      if (widget.showSelectionIndicator &&
+          (isEffectiveSelectable || _wasSelectable)) {
+        selectionIndicatorWidget = NixMotionSize(
+          expanded: isEffectiveSelectable,
+          motion: NixMotion.expressive.scaleTo(
+            const Duration(milliseconds: 220),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildSelectionIndicator(colors, isEffectiveSelected),
+              const SizedBox(width: 12),
+            ],
+          ),
+        );
+      }
+
+      Widget content =
+          widget.child ??
+          Row(
+            children: [
+              ?selectionIndicatorWidget,
+              if (widget.leading != null) ...[
+                widget.leading!,
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (widget.title != null)
+                      DefaultTextStyle(
+                        style:
+                            (theme.textTheme.bodyLarge ??
+                                    const TextStyle(fontSize: 16))
+                                .copyWith(
+                                  fontWeight:
+                                      isEffectivePlaying || isEffectiveSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: isEffectivePlaying
+                                      ? (nixTheme?.primary ?? colors.primary)
+                                      : (widget.enabled
+                                            ? colors.onSurface
+                                            : colors.onSurface.withValues(
+                                                alpha: 0.4,
+                                              )),
+                                ),
+                        child: widget.title!,
+                      ),
+                    if (widget.subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      DefaultTextStyle(
+                        style:
+                            (theme.textTheme.bodyMedium ??
+                                    const TextStyle(fontSize: 13))
+                                .copyWith(
+                                  color: widget.enabled
+                                      ? colors.onSurfaceVariant
+                                      : colors.onSurfaceVariant.withValues(
+                                          alpha: 0.4,
+                                        ),
+                                ),
+                        child: widget.subtitle!,
+                      ),
+                    ],
+                  ],
                 ),
-              ]
-            : null);
+              ),
+              if (isEffectivePlaying &&
+                  widget.showEqualizerWhenPlaying &&
+                  widget.customEqualizer != null) ...[
+                const SizedBox(width: 8),
+                widget.customEqualizer!,
+              ],
+              if (widget.trailing != null) ...[
+                const SizedBox(width: 8),
+                widget.trailing!,
+              ],
+              if (effectiveReorderHandle != null) ...[
+                const SizedBox(width: 4),
+                _buildReorderHandle(
+                  effectiveReorderHandle,
+                  isActionSwipeTriggered,
+                ),
+              ],
+            ],
+          );
 
-    return SizeTransition(
-      sizeFactor: Tween<double>(
-        begin: 1.0,
-        end: 0.0,
-      ).animate(_collapseAnimation),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final itemWidth = constraints.maxWidth;
-          final itemCanReorder = !isActionSwipeTriggered && widget.canReorder;
-          final canReorderHandle =
-              (scope?.canReorderHandle ?? false) && itemCanReorder;
-          Widget? effectiveReorderHandle = widget.reorderHandle;
-          if (effectiveReorderHandle == null &&
-              (scope?.buildDefaultDragHandles ?? false) &&
-              canReorderHandle) {
-            effectiveReorderHandle = const NixReorderHandle();
-          } else if (effectiveReorderHandle != null &&
-              (!itemCanReorder || isActionSwipeTriggered)) {
-            effectiveReorderHandle = IgnorePointer(
-              child: effectiveReorderHandle,
-            );
-          }
+      final canTap =
+          widget.enabled &&
+          (widget.onTap != null ||
+              isEffectiveSelectable ||
+              _isOpen ||
+              isActionSwipeTriggered ||
+              _swipeOffset.abs() > 1.0);
+      final canLongPress = widget.enabled && widget.onLongPress != null;
 
-          Widget content =
-              widget.child ??
-              Row(
+      // Card surface with Flutter's native Material ink splash
+      final cardSurface = NixMotionContainer(
+        motion: (scope?.isReordering ?? false)
+            ? const Motion.instant()
+            : NixMotion.expressive.scaleTo(const Duration(milliseconds: 220)),
+        decoration: BoxDecoration(
+          color: effectiveBgColor,
+          borderRadius: computedRadius,
+          border: effectiveBorder,
+          boxShadow: effectiveShadow,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: computedRadius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            borderRadius: computedRadius,
+            splashColor: widget.splashColor,
+            highlightColor: widget.highlightColor,
+            hoverColor: widget.hoverColor,
+            onTap: canTap ? _handleTap : null,
+            onLongPress: canLongPress ? widget.onLongPress : null,
+            child: Padding(
+              padding: widget.contentPadding ?? widget.padding,
+              child: _NixItemInternalScope(
+                onHandlePointerDown: () => _isReorderHandleTouched = true,
+                onHandlePointerUp: () => _isReorderHandleTouched = false,
+                child: content,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      if (!needsSwipeLayer || itemWidth == null) {
+        return cardSurface;
+      }
+
+      if (hasSwipeActions) {
+        final swipeListenable = _dismissExpandController != null
+            ? Listenable.merge([
+                _swipeOffsetNotifier,
+                _dismissExpandController!,
+              ])
+            : _swipeOffsetNotifier;
+
+        final contentStack = RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: swipeListenable,
+            child: cardSurface,
+            builder: (context, cachedCardSurface) {
+              final double liveOffset = (_resetController?.isAnimating ?? false)
+                  ? _resetController!.value
+                  : _swipeOffsetNotifier.value;
+              return Stack(
+                clipBehavior: Clip.none,
                 children: [
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutCubic,
-                    child: (isEffectiveSelectable &&
-                            widget.showSelectionIndicator)
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _buildSelectionIndicator(
-                                colors,
-                                isEffectiveSelected,
-                              ),
-                              const SizedBox(width: 12),
-                            ],
+                  Positioned.fill(
+                    child: (liveOffset.abs() > 0.5 || _isDismissed)
+                        ? _buildSwipeBackground(
+                            colors: colors,
+                            offset: liveOffset,
+                            itemWidth: itemWidth,
+                            scope: scope,
+                            resolvedOuterRadius: resolvedOuterRadius,
                           )
                         : const SizedBox.shrink(),
                   ),
-                  if (widget.leading != null) ...[
-                    widget.leading!,
-                    const SizedBox(width: 12),
-                  ],
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (widget.title != null)
-                          DefaultTextStyle(
-                            style:
-                                (theme.textTheme.bodyLarge ??
-                                        const TextStyle(fontSize: 16))
-                                    .copyWith(
-                                      fontWeight:
-                                          isEffectivePlaying ||
-                                              isEffectiveSelected
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                      color: isEffectivePlaying
-                                          ? (nixTheme.primary ?? colors.primary)
-                                          : (widget.enabled
-                                                ? colors.onSurface
-                                                : colors.onSurface.withValues(
-                                                    alpha: 0.4,
-                                                  )),
-                                    ),
-                            child: widget.title!,
-                          ),
-                        if (widget.subtitle != null) ...[
-                          const SizedBox(height: 2),
-                          DefaultTextStyle(
-                            style:
-                                (theme.textTheme.bodyMedium ??
-                                        const TextStyle(fontSize: 13))
-                                    .copyWith(
-                                      color: widget.enabled
-                                          ? colors.onSurfaceVariant
-                                          : colors.onSurfaceVariant.withValues(
-                                              alpha: 0.4,
-                                            ),
-                                    ),
-                            child: widget.subtitle!,
-                          ),
-                        ],
-                      ],
-                    ),
+                  Transform.translate(
+                    offset: Offset(liveOffset, 0),
+                    child: cachedCardSurface,
                   ),
-                  if (isEffectivePlaying &&
-                      widget.showEqualizerWhenPlaying &&
-                      widget.customEqualizer != null) ...[
-                    const SizedBox(width: 8),
-                    AnimatedScale(
-                      scale: 1.0,
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOutBack,
-                      child: widget.customEqualizer!,
-                    ),
-                  ],
-                  if (widget.trailing != null) ...[
-                    const SizedBox(width: 8),
-                    widget.trailing!,
-                  ],
-                  if (effectiveReorderHandle != null) ...[
-                    const SizedBox(width: 4),
-                    _buildReorderHandle(
-                      effectiveReorderHandle,
-                      isActionSwipeTriggered,
-                    ),
-                  ],
                 ],
               );
+            },
+          ),
+        );
 
-          final canTap = widget.enabled &&
-              (widget.onTap != null ||
-                  isEffectiveSelectable ||
-                  _isOpen ||
-                  isActionSwipeTriggered ||
-                  _swipeOffset.abs() > 1.0);
-          final canLongPress = widget.enabled && widget.onLongPress != null;
+        // Attach horizontal gesture detector ONLY when horizontal swipe can be initiated
+        return canAcceptSwipeGesture
+            ? GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onHorizontalDragStart: _onHorizontalDragStart,
+                onHorizontalDragUpdate: (details) =>
+                    _onHorizontalDragUpdate(details, itemWidth),
+                onHorizontalDragEnd: (details) =>
+                    _onHorizontalDragEnd(details, itemWidth),
+                onHorizontalDragCancel: () {
+                  if (!_isHorizontalDragging) return;
+                  _isHorizontalDragging = false;
+                  _resetSpringBack();
+                },
+                child: contentStack,
+              )
+            : contentStack;
+      }
 
-          // Card surface with Flutter's native Material ink splash
-          final cardSurface = AnimatedContainer(
-            duration: (scope?.isReordering ?? false)
-                ? Duration.zero
-                : const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            decoration: BoxDecoration(
-              color: effectiveBgColor,
-              borderRadius: computedRadius,
-              border: effectiveBorder,
-              boxShadow: effectiveShadow,
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              borderRadius: computedRadius,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                borderRadius: computedRadius,
-                splashColor: widget.splashColor,
-                highlightColor: widget.highlightColor,
-                hoverColor: widget.hoverColor,
-                onTap: canTap ? _handleTap : null,
-                onLongPress: canLongPress ? widget.onLongPress : null,
-                child: Padding(
-                  padding: widget.contentPadding ?? widget.padding,
-                  child: _NixItemInternalScope(
-                    onHandlePointerDown: () => _isReorderHandleTouched = true,
-                    onHandlePointerUp: () => _isReorderHandleTouched = false,
-                    child: content,
-                  ),
-                ),
-              ),
-            ),
-          );
+      return cardSurface;
+    }
 
-          // Wrap in gesture detector for horizontal swipe actions (full width, no horizontal gaps)
-          Widget itemWidget = GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onHorizontalDragStart: _onHorizontalDragStart,
-            onHorizontalDragUpdate: (details) =>
-                _onHorizontalDragUpdate(details, itemWidth),
-            onHorizontalDragEnd: (details) =>
-                _onHorizontalDragEnd(details, itemWidth),
-            child: cardSurface,
-          );
+    Widget builtItem = (needsSwipeLayer && hasSwipeActions)
+        ? LayoutBuilder(
+            builder: (context, constraints) =>
+                buildItemTree(constraints.maxWidth),
+          )
+        : buildItemTree(null);
 
-          final hasSwipeActions =
-              _effectivePrimaryActions.isNotEmpty ||
-              _effectiveSecondaryActions.isNotEmpty;
+    if (_collapseController != null) {
+      builtItem = SizeTransition(
+        sizeFactor: Tween<double>(
+          begin: 1.0,
+          end: 0.0,
+        ).animate(_collapseController!),
+        child: builtItem,
+      );
+    }
 
-          // If swipe actions exist, stack behind
-          if (hasSwipeActions) {
-            itemWidget = Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned.fill(
-                  child: _buildSwipeBackground(
-                    colors: colors,
-                    offset: currentOffset,
-                    itemWidth: itemWidth,
-                    scope: scope,
-                  ),
-                ),
-                Transform.translate(
-                  offset: Offset(currentOffset, 0),
-                  child: itemWidget,
-                ),
-              ],
-            );
-          }
-
-          return itemWidget;
-        },
-      ),
-    );
+    return builtItem;
   }
 
   Widget _buildSelectionIndicator(ColorScheme colors, bool isSelected) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOutCubic,
+    return NixMotionContainer(
+      motion: NixMotion.expressive.scaleTo(const Duration(milliseconds: 220)),
       width: 22.0,
       height: 22.0,
       decoration: BoxDecoration(
@@ -1444,15 +1919,12 @@ class _NixListItemState extends State<NixListItem>
         ),
       ),
       child: Center(
-        child: AnimatedScale(
+        child: NixMotionScale(
           scale: isSelected ? 1.0 : 0.0,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutBack,
-          child: Icon(
-            Icons.check_rounded,
-            size: 14.0,
-            color: colors.onPrimary,
+          motion: NixMotion.expressive.scaleTo(
+            const Duration(milliseconds: 200),
           ),
+          child: Icon(Icons.check_rounded, size: 14.0, color: colors.onPrimary),
         ),
       ),
     );
@@ -1463,6 +1935,7 @@ class _NixListItemState extends State<NixListItem>
     required double offset,
     required double itemWidth,
     required NixListScope? scope,
+    required double resolvedOuterRadius,
   }) {
     final mode = widget.swipeMode ?? scope?.swipeMode ?? NixSwipeMode.dismiss;
     final primaryActions = _effectivePrimaryActions;
@@ -1472,8 +1945,10 @@ class _NixListItemState extends State<NixListItem>
       if (mode == NixSwipeMode.actions) {
         return _buildActionButtonsRow(
           actions: primaryActions,
+          offset: offset,
           isStart: true,
           itemWidth: itemWidth,
+          resolvedOuterRadius: resolvedOuterRadius,
         );
       }
 
@@ -1485,13 +1960,16 @@ class _NixListItemState extends State<NixListItem>
         itemWidth: itemWidth,
         isRightSwipe: true,
         colors: colors,
+        resolvedOuterRadius: resolvedOuterRadius,
       );
     } else if (offset < 0 && secondaryActions.isNotEmpty) {
       if (mode == NixSwipeMode.actions) {
         return _buildActionButtonsRow(
           actions: secondaryActions,
+          offset: offset,
           isStart: false,
           itemWidth: itemWidth,
+          resolvedOuterRadius: resolvedOuterRadius,
         );
       }
 
@@ -1503,103 +1981,404 @@ class _NixListItemState extends State<NixListItem>
         itemWidth: itemWidth,
         isRightSwipe: false,
         colors: colors,
+        resolvedOuterRadius: resolvedOuterRadius,
       );
     }
 
     return const SizedBox.shrink();
   }
 
+  Future<void> _triggerSwipeActionButton(
+    NixSwipeAction action,
+    double itemWidth,
+    int actionIndex,
+  ) async {
+    if (_isActionInFlight || _isDismissed) return;
+    _isActionInFlight = true;
+    try {
+      if (action.actionType == NixSwipeActionType.dismiss) {
+        bool canDismiss = true;
+        if (action.confirmDismiss != null) {
+          canDismiss = await action.confirmDismiss!();
+        }
+        if (!mounted || !_isElementActive) return;
+        if (canDismiss) {
+          await _slideOutAndDismiss(
+            itemWidth,
+            action,
+            triggeredActionIndex: actionIndex,
+          );
+          return;
+        }
+      }
+      action.onTriggered();
+      if (mounted && _isElementActive) {
+        _animateTo(0.0);
+      }
+    } finally {
+      _isActionInFlight = false;
+    }
+  }
+
   Widget _buildActionButtonsRow({
     required List<NixSwipeAction> actions,
+    required double offset,
     required bool isStart,
     required double itemWidth,
+    required double resolvedOuterRadius,
   }) {
-    final totalWidth = _getButtonsWidth(actions.length, itemWidth);
-    final buttonWidth = totalWidth / actions.length;
+    final absOffset = offset.abs();
+    if (absOffset <= 0.5 || actions.isEmpty) {
+      return const SizedBox.shrink();
+    }
 
-    return Align(
-      alignment: isStart ? Alignment.centerLeft : Alignment.centerRight,
-      child: ClipRRect(
-        borderRadius: const BorderRadius.all(
-          Radius.circular(NixListPhysics.detachedItemRadius),
-        ),
-        child: SizedBox(
-          width: totalWidth,
-          height: double.infinity,
-          child: Row(
-            children: actions.map((action) {
-              final bgColor =
-                  action.backgroundColor ??
-                  (action.actionType == NixSwipeActionType.dismiss
-                      ? Theme.of(context).colorScheme.error
-                      : Theme.of(context).colorScheme.primary);
-              final fgColor =
-                  action.foregroundColor ??
-                  (action.actionType == NixSwipeActionType.dismiss
-                      ? Theme.of(context).colorScheme.onError
-                      : Theme.of(context).colorScheme.onPrimary);
+    final widthRatio = _effectiveWidthRatio();
 
-              return SizedBox(
-                width: buttonWidth,
-                height: double.infinity,
-                child: Material(
-                  color: bgColor,
-                  child: InkWell(
-                    onTap: () async {
-                      if (action.actionType == NixSwipeActionType.dismiss) {
-                        bool canDismiss = true;
-                        if (action.confirmDismiss != null) {
-                          canDismiss = await action.confirmDismiss!();
-                        }
-                        if (!mounted) return;
-                        if (canDismiss) {
-                          await _slideOutAndDismiss(itemWidth, action);
-                          return;
-                        }
-                      }
-                      action.onTriggered();
-                      _animateTo(0.0);
-                    },
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (action.icon != null)
-                                IconTheme(
-                                  data: IconThemeData(
-                                    color: fgColor,
-                                    size: 20.0,
-                                  ),
-                                  child: action.icon!,
-                                ),
-                              if (action.label != null) ...[
-                                const SizedBox(height: 2),
-                                DefaultTextStyle(
-                                  style: TextStyle(
-                                    color: fgColor,
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 11.0,
-                                    letterSpacing: 0.1,
-                                  ),
-                                  child: action.label!,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableHeight =
+            constraints.maxHeight.isFinite && constraints.maxHeight > 0
+            ? constraints.maxHeight
+            : 56.0;
+
+        final restingWidths = _getRestingButtonWidths(
+          actions,
+          itemWidth,
+          availableHeight,
+        );
+        final totalWidth = _getButtonsWidth(
+          actions,
+          itemWidth,
+          availableHeight,
+        );
+        if (totalWidth <= 0.0) {
+          return const SizedBox.shrink();
+        }
+
+        final double exposedWidth = math.min(absOffset, itemWidth);
+        final bool isTakingAllForDismiss =
+            _isDismissed &&
+            _dismissingActionIndex != null &&
+            _dismissingActionIndex! >= 0 &&
+            _dismissingActionIndex! < actions.length;
+
+        final double expandT = isTakingAllForDismiss
+            ? ((_dismissExpandController != null &&
+                      !_dismissExpandController!.isAnimating &&
+                      _dismissExpandController!.value >= 0.999)
+                  ? 1.0
+                  : (_dismissExpandController?.value.clamp(0.0, 1.0) ?? 0.0))
+            : 0.0;
+
+        final bool isOverPulling =
+            !isTakingAllForDismiss && exposedWidth > totalWidth;
+        final double overPull = isOverPulling
+            ? (exposedWidth - totalWidth)
+            : 0.0;
+        final double overRatio = (overPull / 90.0).clamp(0.0, 1.0);
+
+        final double effectiveOuterMargin;
+        final double effectiveCardGap;
+        final double effectiveSpacing;
+        final double remainingStretch;
+        final double overScaleY;
+
+        if (isTakingAllForDismiss) {
+          effectiveOuterMargin = _actionOuterMargin * (1.0 - expandT);
+          effectiveCardGap = _actionCardGap * (1.0 - expandT);
+          effectiveSpacing = _actionButtonSpacing * (1.0 - expandT);
+          remainingStretch = 0.0;
+          overScaleY = 1.0;
+        } else if (isOverPulling) {
+          // Real physics pull distributed across outer edge, gaps, and all buttons
+          effectiveOuterMargin = _actionOuterMargin + (overPull * 0.12);
+          effectiveCardGap = _actionCardGap;
+          final double totalGapStretch = actions.length > 1
+              ? (overPull * 0.34)
+              : 0.0;
+          final double perGapStretch = actions.length > 1
+              ? totalGapStretch / (actions.length - 1)
+              : 0.0;
+          effectiveSpacing = _actionButtonSpacing + perGapStretch;
+          remainingStretch = math.max(
+            0.0,
+            overPull - (overPull * 0.12) - totalGapStretch - 0.001,
+          );
+          overScaleY = 1.0 - (overRatio * 0.032);
+        } else {
+          // Gmail-style sequential reveal beside card: margins ramp softly, then
+          // complete button #1 before opening button #2, #3, etc.
+          final double edgeRamp = NixMotion.spatialCurve.transform(
+            (exposedWidth / math.min(totalWidth, 24.0)).clamp(0.0, 1.0),
+          );
+          effectiveOuterMargin = _actionOuterMargin * edgeRamp;
+          effectiveCardGap = _actionCardGap * edgeRamp;
+          effectiveSpacing = 0.0;
+          remainingStretch = 0.0;
+          overScaleY = 1.0;
+        }
+
+        double sumNonDismissingSiblingWidths = 0.0;
+        if (isTakingAllForDismiss) {
+          for (int j = 0; j < actions.length; j++) {
+            if (j != _dismissingActionIndex) {
+              sumNonDismissingSiblingWidths +=
+                  restingWidths[j] * (1.0 - expandT);
+            }
+          }
+        }
+
+        // Compute sequential Gmail-style pill widths & icon shrink factors
+        final List<double> sequentialProgress = List<double>.filled(
+          actions.length,
+          1.0,
+        );
+        final List<double> sequentialWidths = List<double>.filled(
+          actions.length,
+          0.0,
+        );
+        final List<double> sequentialGaps = List<double>.filled(
+          actions.length,
+          0.0,
+        );
+
+        if (!isTakingAllForDismiss && !isOverPulling) {
+          double budget = math.max(
+            0.0,
+            exposedWidth - effectiveOuterMargin - effectiveCardGap - 0.001,
+          );
+          if (budget <= 0.5) {
+            return const SizedBox.shrink();
+          }
+
+          for (int step = 0; step < actions.length; step++) {
+            final idx = isStart ? step : (actions.length - 1 - step);
+            final double w = restingWidths[idx];
+            if (budget <= 0.0) {
+              sequentialProgress[idx] = 0.0;
+              sequentialWidths[idx] = 0.0;
+              sequentialGaps[idx] = 0.0;
+              continue;
+            }
+
+            double gap = 0.0;
+            if (step > 0) {
+              final double gapRamp =
+                  (budget /
+                          math.min(
+                            _actionButtonSpacing + 14.0,
+                            _actionButtonSpacing + w,
+                          ))
+                      .clamp(0.0, 1.0);
+              gap = _actionButtonSpacing * gapRamp;
+              budget = math.max(0.0, budget - gap);
+            }
+
+            final double alloc = math.min(w, budget);
+            budget = math.max(0.0, budget - alloc);
+            sequentialGaps[idx] = gap;
+            sequentialWidths[idx] = alloc;
+            sequentialProgress[idx] = w > 0.0
+                ? (alloc / w).clamp(0.0, 1.0)
+                : 1.0;
+          }
+        }
+
+        final visibleIndices = <int>[];
+        for (int i = 0; i < actions.length; i++) {
+          if (isTakingAllForDismiss ||
+              isOverPulling ||
+              sequentialWidths[i] > 0.5) {
+            visibleIndices.add(i);
+          }
+        }
+        if (visibleIndices.isEmpty) {
+          return const SizedBox.shrink();
+        }
+
+        final buttons = <Widget>[];
+        for (int vPos = 0; vPos < visibleIndices.length; vPos++) {
+          final int i = visibleIndices[vPos];
+          final action = actions[i];
+          if (vPos > 0) {
+            final int prevIdx = visibleIndices[vPos - 1];
+            final int laterIdx = isStart ? i : prevIdx;
+            final double gapWidth = (isTakingAllForDismiss || isOverPulling)
+                ? effectiveSpacing
+                : sequentialGaps[laterIdx];
+            if (gapWidth > 0.01) {
+              buttons.add(SizedBox(width: gapWidth));
+            }
+          }
+
+          final emergeIndex = isStart ? i : (actions.length - 1 - i);
+          final restingWidth = restingWidths[i];
+
+          final double rawProgress;
+          final double iconScale;
+          final double iconOpacity;
+          final double outerOpacity;
+          final double effectiveButtonWidth;
+          final double extraScaleY;
+
+          if (isTakingAllForDismiss) {
+            rawProgress = 1.0;
+            iconScale = 1.0;
+            iconOpacity = 1.0;
+            if (i == _dismissingActionIndex) {
+              final double totalGapSpace =
+                  effectiveSpacing * (actions.length - 1);
+              effectiveButtonWidth = math.max(
+                0.0,
+                exposedWidth -
+                    effectiveOuterMargin -
+                    effectiveCardGap -
+                    sumNonDismissingSiblingWidths -
+                    totalGapSpace -
+                    0.001,
               );
-            }).toList(),
+              outerOpacity = 1.0;
+              extraScaleY = 1.0;
+            } else {
+              effectiveButtonWidth = math.max(
+                0.0,
+                restingWidth * (1.0 - expandT),
+              );
+              final double shrinkFactor = 1.0 - (0.28 * expandT);
+              outerOpacity = (1.0 - (expandT * 1.8)).clamp(0.0, 1.0);
+              extraScaleY = shrinkFactor;
+            }
+          } else if (isOverPulling) {
+            rawProgress = 1.0;
+            iconScale = 1.0;
+            iconOpacity = 1.0;
+            outerOpacity = 1.0;
+
+            // Progressive over-pull weight: buttons closer to the pulled card stretch more,
+            // while all buttons pull and elongate together as a real elastic chain.
+            final double stretchWeight = actions.length > 1
+                ? (0.70 + 0.60 * (emergeIndex / (actions.length - 1))) /
+                      actions.length
+                : 1.0;
+            final double stretchPx = remainingStretch * stretchWeight;
+            effectiveButtonWidth = restingWidth + stretchPx;
+            extraScaleY = overScaleY;
+          } else {
+            rawProgress = sequentialProgress[i];
+            final double eased = NixMotion.standardCurve.transform(rawProgress);
+            iconScale = 0.20 + (0.80 * eased);
+            iconOpacity = NixMotion.spatialCurve.transform(
+              (rawProgress * 1.55).clamp(0.0, 1.0),
+            );
+            outerOpacity = NixMotion.spatialCurve.transform(
+              (rawProgress * 2.2).clamp(0.0, 1.0),
+            );
+            effectiveButtonWidth = sequentialWidths[i];
+            extraScaleY = 1.0;
+          }
+
+          final bool isCustomWidget =
+              action.child != null || action.builder != null;
+
+          Widget buttonContent;
+          if (action.builder != null) {
+            buttonContent = GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => _triggerSwipeActionButton(action, itemWidth, i),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: action.builder!(context, rawProgress),
+              ),
+            );
+          } else if (action.child != null) {
+            buttonContent = GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => _triggerSwipeActionButton(action, itemWidth, i),
+              child: FittedBox(fit: BoxFit.scaleDown, child: action.child!),
+            );
+            if (isTakingAllForDismiss && i == _dismissingActionIndex) {
+              final expandBg =
+                  action.backgroundColor ?? Theme.of(context).colorScheme.error;
+              buttonContent = DecoratedBox(
+                decoration: BoxDecoration(
+                  color: expandBg.withValues(alpha: expandT),
+                  borderRadius: BorderRadius.circular(resolvedOuterRadius),
+                ),
+                child: Center(child: buttonContent),
+              );
+            }
+          } else {
+            final showsLabel = _actionShowsLabel(action);
+            buttonContent = NixSwipeActionButton.fromAction(
+              action: action,
+              height: availableHeight,
+              width: effectiveButtonWidth,
+              contentWidth: (!isTakingAllForDismiss && !isOverPulling)
+                  ? restingWidth
+                  : null,
+              contentScale: iconScale,
+              contentOpacity: iconOpacity,
+              widthRatio: widthRatio,
+              labelPosition: showsLabel
+                  ? NixSwipeLabelPosition.inside
+                  : NixSwipeLabelPosition.hidden,
+              onPressed: () => _triggerSwipeActionButton(action, itemWidth, i),
+            );
+          }
+
+          final double pullStretch =
+              !isTakingAllForDismiss && isCustomWidget && restingWidth > 0
+              ? 1.0 +
+                    (((effectiveButtonWidth - restingWidth) / restingWidth) *
+                        0.35)
+              : 1.0;
+          final double customScale = isCustomWidget ? iconScale : 1.0;
+
+          buttons.add(
+            SizedBox(
+              width: effectiveButtonWidth,
+              height: availableHeight,
+              child: Center(
+                child: Transform.scale(
+                  scaleX: customScale * pullStretch,
+                  scaleY: customScale * extraScaleY,
+                  child: Opacity(opacity: outerOpacity, child: buttonContent),
+                ),
+              ),
+            ),
+          );
+        }
+
+        final stripPadding = isStart
+            ? EdgeInsets.only(
+                left: effectiveOuterMargin,
+                right: effectiveCardGap,
+              )
+            : EdgeInsets.only(
+                left: effectiveCardGap,
+                right: effectiveOuterMargin,
+              );
+
+        final strip = Padding(
+          padding: stripPadding,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: buttons,
           ),
-        ),
-      ),
+        );
+
+        return Align(
+          alignment: isStart ? Alignment.centerLeft : Alignment.centerRight,
+          child: ClipRect(
+            child: SizedBox(
+              width: exposedWidth,
+              height: availableHeight,
+              child: strip,
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1609,6 +2388,7 @@ class _NixListItemState extends State<NixListItem>
     required double itemWidth,
     required bool isRightSwipe,
     required ColorScheme colors,
+    required double resolvedOuterRadius,
   }) {
     final progress = (offset.abs() / (itemWidth * action.threshold)).clamp(
       0.0,
@@ -1687,7 +2467,9 @@ class _NixListItemState extends State<NixListItem>
 
           // Animated Material 3 Expressive icon presentation with smooth entry scaling, rotation, and threshold pop
           final double revealFactor = (revealDistance / 50.0).clamp(0.0, 1.0);
-          final double entryScale = Curves.easeOutCubic.transform(revealFactor);
+          final double entryScale = NixMotion.standardCurve.transform(
+            revealFactor,
+          );
           final double targetScale = _thresholdTriggered ? 1.25 : entryScale;
           final double iconOpacity = (revealDistance / 28.0).clamp(0.0, 1.0);
           final double targetRotation = _thresholdTriggered
@@ -1699,14 +2481,16 @@ class _NixListItemState extends State<NixListItem>
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (action.icon != null)
-                AnimatedRotation(
+                NixMotionRotation(
                   turns: targetRotation,
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutBack,
-                  child: AnimatedScale(
+                  motion: NixMotion.expressive.scaleTo(
+                    const Duration(milliseconds: 180),
+                  ),
+                  child: NixMotionScale(
                     scale: targetScale,
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.easeOutBack,
+                    motion: NixMotion.expressive.scaleTo(
+                      const Duration(milliseconds: 180),
+                    ),
                     child: Opacity(
                       opacity: iconOpacity,
                       child: Container(
@@ -1738,22 +2522,26 @@ class _NixListItemState extends State<NixListItem>
             ],
           );
 
+          final pillOpacity = (revealDistance / 12.0).clamp(0.0, 1.0);
           return Align(
             alignment: alignment,
-            child: Container(
-              width: pillWidth,
-              height: availableHeight,
-              decoration: BoxDecoration(
-                color: activeBgColor,
-                borderRadius: fullyRoundedRadius,
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Center(
-                child: ClipRect(
-                  child: OverflowBox(
-                    maxWidth: availableWidth,
-                    maxHeight: availableHeight,
-                    child: Center(child: centeredContent),
+            child: Opacity(
+              opacity: pillOpacity,
+              child: Container(
+                width: pillWidth,
+                height: availableHeight,
+                decoration: BoxDecoration(
+                  color: activeBgColor,
+                  borderRadius: fullyRoundedRadius,
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Center(
+                  child: ClipRect(
+                    child: OverflowBox(
+                      maxWidth: availableWidth,
+                      maxHeight: availableHeight,
+                      child: Center(child: centeredContent),
+                    ),
                   ),
                 ),
               ),
@@ -1763,18 +2551,20 @@ class _NixListItemState extends State<NixListItem>
       );
     }
 
-    // Standard edge-aligned icon with slide-in animation
+    // Synchronous rounded container tracking the swipe offset 1:1 with zero lag
     final slideX = isRightSwipe
-        ? (1.0 - Curves.easeOutCubic.transform(slideProgress)) * -22.0
-        : (1.0 - Curves.easeOutCubic.transform(slideProgress)) * 22.0;
-    final opacity = Curves.easeOut.transform(slideProgress);
+        ? (1.0 - NixMotion.standardCurve.transform(slideProgress)) * -22.0
+        : (1.0 - NixMotion.standardCurve.transform(slideProgress)) * 22.0;
+    final opacity = NixMotion.spatialCurve.transform(slideProgress);
 
     return Align(
       alignment: isRightSwipe ? Alignment.centerLeft : Alignment.centerRight,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+      child: Container(
         width: offset.abs(),
-        color: bgColor,
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(resolvedOuterRadius),
+        ),
         padding: const EdgeInsets.symmetric(horizontal: 22.0),
         alignment: isRightSwipe ? Alignment.centerLeft : Alignment.centerRight,
         clipBehavior: Clip.antiAlias,
@@ -1792,10 +2582,11 @@ class _NixListItemState extends State<NixListItem>
                 children: [
                   if (isRightSwipe) ...[
                     if (action.icon != null)
-                      AnimatedScale(
+                      NixMotionScale(
                         scale: _thresholdTriggered ? 1.25 : 1.0,
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeOutBack,
+                        motion: NixMotion.expressive.scaleTo(
+                          const Duration(milliseconds: 180),
+                        ),
                         child: IconTheme(
                           data: IconThemeData(color: fgColor, size: 24.0),
                           child: action.icon!,
@@ -1825,10 +2616,11 @@ class _NixListItemState extends State<NixListItem>
                       const SizedBox(width: 8),
                     ],
                     if (action.icon != null)
-                      AnimatedScale(
+                      NixMotionScale(
                         scale: _thresholdTriggered ? 1.25 : 1.0,
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeOutBack,
+                        motion: NixMotion.expressive.scaleTo(
+                          const Duration(milliseconds: 180),
+                        ),
                         child: IconTheme(
                           data: IconThemeData(color: fgColor, size: 24.0),
                           child: action.icon!,

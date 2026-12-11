@@ -133,7 +133,12 @@ void main() {
 
       expect(find.text('NixButton Variants & Morphing'), findsOneWidget);
 
-      await tester.scrollUntilVisible(find.text('Segmented Switch Tiles'), 200);
+      await tester.scrollUntilVisible(find.text('Wi-Fi Network'), 200);
+      await Scrollable.ensureVisible(
+        tester.element(find.text('Segmented Switch Tiles')),
+        alignment: 0.15,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Segmented Switch Tiles'), findsOneWidget);
       expect(find.byType(NixSwitchTile), findsWidgets);
       expect(find.text('Wi-Fi Network'), findsOneWidget);
@@ -517,6 +522,195 @@ void main() {
       final reenabledContext = tester.element(find.byType(ExampleHomePage));
       final reenabledScope = AppThemeScope.of(reenabledContext);
       expect(reenabledScope.useExpressiveScheme, isTrue);
+    },
+  );
+
+  testWidgets(
+    'Lists tab showcases floating NixSwipeActionButtons with shape, variant, and label controls',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const ExampleApp());
+      await tester.pumpAndSettle();
+
+      // Switch to Lists tab
+      await tester.tap(find.text('Lists'));
+      await tester.pumpAndSettle();
+
+      // Swipe right on first track in Icon Only mode
+      await tester.drag(
+        find.text('Midnight City Waves'),
+        const Offset(160.0, 0.0),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NixSwipeActionButton), findsNWidgets(2));
+      expect(find.byTooltip('Share'), findsOneWidget);
+      expect(find.byTooltip('Archive'), findsOneWidget);
+
+      // Tap card's visible trailing edge to close first item's swipe actions
+      final firstItemRect = tester.getRect(find.byType(NixListItem).first);
+      await tester.tapAt(
+        Offset(firstItemRect.right - 20.0, firstItemRect.center.dy),
+      );
+      await tester.pumpAndSettle();
+
+      // Scroll down to swipe action button controls below NixListView
+      await tester.scrollUntilVisible(
+        find.text('With Label'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Action Button Shape & Content:'), findsOneWidget);
+      expect(find.text('Pill (2:3)'), findsOneWidget);
+      expect(find.text('Squircle (2:3)'), findsOneWidget);
+      expect(find.text('Custom Widgets'), findsOneWidget);
+      expect(find.text('2:3 Width'), findsOneWidget);
+      expect(find.text('200px Limit'), findsOneWidget);
+      expect(find.text('Elastic 84px'), findsOneWidget);
+      expect(find.text('Filled'), findsOneWidget);
+      expect(find.text('Tonal'), findsOneWidget);
+      expect(find.text('Outlined'), findsOneWidget);
+      expect(find.text('Text'), findsOneWidget);
+      expect(find.text('Ghost'), findsOneWidget);
+      expect(find.text('Icon Only'), findsOneWidget);
+      expect(find.text('With Label'), findsOneWidget);
+
+      // Switch to With Label + Squircle (2:3) + Tonal
+      await tester.tap(find.text('Squircle (2:3)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tonal'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('With Label'));
+      await tester.pumpAndSettle();
+
+      // Scroll back up to Electric Horizon and swipe right
+      await tester.drag(find.byType(ListView).first, const Offset(0, 600));
+      await tester.pumpAndSettle();
+
+      await tester.drag(
+        find.text('Electric Horizon'),
+        const Offset(200.0, 0.0),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Share'), findsOneWidget);
+      expect(find.text('Archive'), findsOneWidget);
+
+      // Tap close on Electric Horizon's visible leading area, then swipe left & delete
+      final secondItemRect = tester.getRect(find.byType(NixListItem).at(1));
+      await tester.tapAt(
+        Offset(secondItemRect.right - 20.0, secondItemRect.center.dy),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.drag(
+        find.text('Electric Horizon'),
+        const Offset(-200.0, 0.0),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Electric Horizon'), findsNothing);
+      expect(find.text('Deleted "Electric Horizon"'), findsOneWidget);
+
+      // Exercise live Add Track, Remove Last Track, and Transition Style controls
+      await tester.drag(find.byType(ListView).first, const Offset(0, 600));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Add Track'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nix Echo #1'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Remove Last Track'));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Fade + Scale'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Nix Spring'), findsOneWidget);
+      expect(find.text('Fade + Scale'), findsOneWidget);
+      expect(find.text('Slide Glide'), findsOneWidget);
+      expect(find.text('No Transition'), findsOneWidget);
+
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ExampleApp NixBottomBar smoothly slides indicator when pressing 4th tab (Feedback)',
+    (tester) async {
+      await tester.pumpWidget(const ExampleApp());
+      await tester.pumpAndSettle();
+
+      final feedbackSlot = tester.getRect(
+        find.ancestor(
+          of: find.text('Feedback'),
+          matching: find.byType(KeyedSubtree),
+        ),
+      );
+      final homeSlot = tester.getRect(
+        find.ancestor(
+          of: find.text('Home'),
+          matching: find.byType(KeyedSubtree),
+        ),
+      );
+      final targetLeft = feedbackSlot.left - homeSlot.left;
+
+      final barRenderObject = tester.renderObject(
+        find
+            .descendant(
+              of: find.byType(NixBottomBar),
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is MultiChildRenderObjectWidget &&
+                    w.children.length == 4,
+              ),
+            )
+            .first,
+      );
+
+      double? readIndicatorLeft() {
+        double? capturedLeft;
+        expect(
+          barRenderObject,
+          paints
+            ..something((methodName, arguments) {
+              if (methodName == #drawRRect && arguments.isNotEmpty) {
+                capturedLeft = (arguments[0] as RRect).left;
+                return true;
+              }
+              return false;
+            }),
+        );
+        return capturedLeft;
+      }
+
+      // Press Feedback (4th item, index 3)
+      await tester.tap(find.text('Feedback'));
+      await tester.pump();
+
+      await tester.pump(const Duration(milliseconds: 50));
+      final leftAt50 = readIndicatorLeft()!;
+      expect(leftAt50, greaterThan(4.0));
+      expect(leftAt50, lessThan(targetLeft - 8.0));
+
+      await tester.pump(const Duration(milliseconds: 110));
+      final leftAt160 = readIndicatorLeft()!;
+      expect(leftAt160, greaterThan(leftAt50 + 4.0));
+
+      await tester.pumpAndSettle();
+      expect(readIndicatorLeft(), closeTo(targetLeft, 0.5));
+      expect(find.text('Floating Pill Snackbars'), findsOneWidget);
     },
   );
 }

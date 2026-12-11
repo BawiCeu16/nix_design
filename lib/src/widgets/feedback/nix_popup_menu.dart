@@ -1,10 +1,15 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:motor/motor.dart';
 
+import '../../theme/nix_motion.dart';
+import '../../theme/nix_theme.dart';
 import '../../theme/nix_theme_data.dart';
+import '../common/nix_motion_widgets.dart';
 
 /// Position placement strategy for [NixPopupMenu] relative to its target widget.
 enum NixPopupPosition {
@@ -111,6 +116,8 @@ class NixPopupMenu<T> extends StatefulWidget {
     this.barrierColor = Colors.transparent,
     this.barrierDismissible = true,
     this.enableHaptics = true,
+    this.motion,
+    this.closeMotion,
     this.tooltip,
   });
 
@@ -175,6 +182,16 @@ class NixPopupMenu<T> extends StatefulWidget {
   /// Whether subtle haptic feedback is triggered on hold open and item hovering.
   final bool enableHaptics;
 
+  /// `motor` motion used when opening the popup menu.
+  ///
+  /// Defaults to [NixMotion.expressive] for a responsive, expressive spring pop.
+  final Motion? motion;
+
+  /// `motor` motion used when closing the popup menu.
+  ///
+  /// Defaults to a crisp critically damped [CupertinoMotion.smooth] exit.
+  final Motion? closeMotion;
+
   /// Optional tooltip on the child.
   final String? tooltip;
 
@@ -216,11 +233,21 @@ class _NixPopupMenuState<T> extends State<NixPopupMenu<T>> {
   _NixPopupMenuOverlayController<T>? _activeOverlayController;
   Offset? _pointerDownPosition;
 
+  @override
+  void didUpdateWidget(NixPopupMenu<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled || widget.items.isEmpty) {
+      _activeOverlayController?.dismissImmediately();
+      _activeOverlayController = null;
+    }
+  }
+
   void _handlePointerDown(PointerDownEvent event) {
     _pointerDownPosition = event.position;
-    if (_activeOverlayController != null) {
-      _activeOverlayController?.dismiss(null);
+    final active = _activeOverlayController;
+    if (active != null) {
       _activeOverlayController = null;
+      active.dismissImmediately();
     }
   }
 
@@ -251,9 +278,11 @@ class _NixPopupMenuState<T> extends State<NixPopupMenu<T>> {
   }
 
   Rect _getTriggerRect() {
-    final renderBox = context.findRenderObject() as RenderBox?;
-    if (renderBox != null && renderBox.hasSize) {
-      return renderBox.localToGlobal(Offset.zero) & renderBox.size;
+    final renderObject = context.findRenderObject();
+    if (renderObject is RenderBox &&
+        renderObject.attached &&
+        renderObject.hasSize) {
+      return renderObject.localToGlobal(Offset.zero) & renderObject.size;
     }
     return Rect.fromLTWH(
       _pointerDownPosition?.dx ?? 0,
@@ -263,27 +292,34 @@ class _NixPopupMenuState<T> extends State<NixPopupMenu<T>> {
     );
   }
 
-  void _openMenu({required Offset? initialPointerPosition, required bool isDragSession}) {
+  void _openMenu({
+    required Offset? initialPointerPosition,
+    required bool isDragSession,
+  }) {
     if (!mounted || widget.items.isEmpty) return;
 
     final triggerRect = _getTriggerRect();
-    final overlayState = Overlay.maybeOf(context, rootOverlay: true) ?? Overlay.of(context);
+    final overlayState =
+        Overlay.maybeOf(context, rootOverlay: true) ?? Overlay.of(context);
+    final capturedThemes = InheritedTheme.capture(
+      from: context,
+      to: overlayState.context,
+    );
+    final capturedNixTheme = context.getInheritedWidgetOfExactType<NixTheme>();
 
-    late final OverlayEntry overlayEntry;
-
-    final controller = _NixPopupMenuOverlayController<T>(
+    late final _NixPopupMenuOverlayController<T> controller;
+    controller = _NixPopupMenuOverlayController<T>(
       onDismissed: () {
-        if (_activeOverlayController?.entry == overlayEntry) {
+        if (identical(_activeOverlayController, controller)) {
           _activeOverlayController = null;
         }
       },
     );
 
-    overlayEntry = OverlayEntry(
+    final overlayEntry = OverlayEntry(
       builder: (overlayContext) {
-        return _NixPopupMenuOverlay<T>(
+        Widget child = _NixPopupMenuOverlay<T>(
           controller: controller,
-          overlayEntry: overlayEntry,
           triggerRect: triggerRect,
           items: widget.items,
           initialPointerPosition: initialPointerPosition,
@@ -300,11 +336,15 @@ class _NixPopupMenuState<T> extends State<NixPopupMenu<T>> {
           barrierColor: widget.barrierColor,
           barrierDismissible: widget.barrierDismissible,
           enableHaptics: widget.enableHaptics,
-          onSelected: (val) {
-            widget.onSelected?.call(val);
-          },
+          motion: widget.motion,
+          closeMotion: widget.closeMotion,
+          onSelected: (val) => widget.onSelected?.call(val),
           onCanceled: widget.onCanceled,
         );
+        if (capturedNixTheme != null) {
+          child = NixTheme(data: capturedNixTheme.data, child: child);
+        }
+        return capturedThemes.wrap(child);
       },
     );
 
@@ -315,7 +355,7 @@ class _NixPopupMenuState<T> extends State<NixPopupMenu<T>> {
 
   @override
   void dispose() {
-    _activeOverlayController?.dismiss(null);
+    _activeOverlayController?.dismissImmediately();
     _activeOverlayController = null;
     super.dispose();
   }
@@ -473,14 +513,18 @@ class _NixPopupMenuGestureRecognizer extends OneSequenceGestureRecognizer {
   }
 
   @override
+  @override
   void rejectGesture(int pointer) {
     _holdTimer?.cancel();
     _holdTimer = null;
-    if (_isHoldActive) {
-      onPointerCancelCallback();
+    if (_primaryPointer == pointer) {
+      if (_isHoldActive) {
+        onPointerCancelCallback();
+      }
+      stopTrackingPointer(pointer);
+      _primaryPointer = null;
+      _isHoldActive = false;
     }
-    _primaryPointer = null;
-    _isHoldActive = false;
     super.rejectGesture(pointer);
   }
 
@@ -510,9 +554,12 @@ class _NixPopupMenuOverlayController<T> {
   final VoidCallback onDismissed;
   OverlayEntry? entry;
   _NixPopupMenuOverlayState<T>? _state;
+  bool _isRemoved = false;
 
   void attach(_NixPopupMenuOverlayState<T> state) {
-    _state = state;
+    if (!_isRemoved) {
+      _state = state;
+    }
   }
 
   void updatePointer(Offset position) {
@@ -524,7 +571,27 @@ class _NixPopupMenuOverlayController<T> {
   }
 
   void dismiss(T? result) {
+    if (_isRemoved) return;
     _state?.dismiss(result);
+  }
+
+  void dismissImmediately() {
+    removeEntry();
+  }
+
+  void removeEntry() {
+    if (_isRemoved) return;
+    _isRemoved = true;
+    _state = null;
+    final currentEntry = entry;
+    entry = null;
+    if (currentEntry != null) {
+      if (currentEntry.mounted) {
+        currentEntry.remove();
+      }
+      currentEntry.dispose();
+    }
+    onDismissed();
   }
 }
 
@@ -532,7 +599,6 @@ class _NixPopupMenuOverlayController<T> {
 class _NixPopupMenuOverlay<T> extends StatefulWidget {
   const _NixPopupMenuOverlay({
     required this.controller,
-    required this.overlayEntry,
     required this.triggerRect,
     required this.items,
     required this.initialPointerPosition,
@@ -549,12 +615,13 @@ class _NixPopupMenuOverlay<T> extends StatefulWidget {
     required this.barrierColor,
     required this.barrierDismissible,
     required this.enableHaptics,
+    this.motion,
+    this.closeMotion,
     required this.onSelected,
     required this.onCanceled,
   });
 
   final _NixPopupMenuOverlayController<T> controller;
-  final OverlayEntry overlayEntry;
   final Rect triggerRect;
   final List<NixPopupMenuItem<T>> items;
   final Offset? initialPointerPosition;
@@ -571,6 +638,8 @@ class _NixPopupMenuOverlay<T> extends StatefulWidget {
   final Color barrierColor;
   final bool barrierDismissible;
   final bool enableHaptics;
+  final Motion? motion;
+  final Motion? closeMotion;
   final ValueChanged<T> onSelected;
   final VoidCallback? onCanceled;
 
@@ -578,44 +647,62 @@ class _NixPopupMenuOverlay<T> extends StatefulWidget {
   State<_NixPopupMenuOverlay<T>> createState() => _NixPopupMenuOverlayState<T>();
 }
 
+class _Clamp01Animation extends Animation<double>
+    with AnimationWithParentMixin<double> {
+  _Clamp01Animation(this.parent);
+
+  @override
+  final Animation<double> parent;
+
+  @override
+  double get value => parent.value.clamp(0.0, 1.0);
+}
+
 class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _animController;
+  static final Motion _defaultCloseMotion = NixMotion.smooth.scaleTo(
+    const Duration(milliseconds: 130),
+  );
+
+  Motion get _openMotion => widget.motion ?? NixMotion.expressive;
+  Motion get _closeMotion => widget.closeMotion ?? _defaultCloseMotion;
+
+  late final BoundedSingleMotionController _animController;
   late final Animation<double> _scaleAnimation;
   late final Animation<double> _fadeAnimation;
 
-  late final List<GlobalKey> _itemKeys;
-  int? _highlightedIndex;
+  final ValueNotifier<int?> _highlightedIndexNotifier = ValueNotifier<int?>(null);
+  late List<GlobalKey> _itemKeys;
   late bool _isDragSession;
   bool _isClosing = false;
+
+  bool? _cachedHasEllipsis;
+  double? _cachedMeasuredWidth;
+  TextStyle? _cachedMeasureBodyStyle;
+  TextStyle? _cachedMeasureTrailingStyle;
+  TextDirection? _cachedMeasureDirection;
+  TextScaler? _cachedMeasureScaler;
 
   @override
   void initState() {
     super.initState();
     widget.controller.attach(this);
     _isDragSession = widget.isDragSession;
-    _itemKeys = List.generate(widget.items.length, (_) => GlobalKey());
+    _itemKeys = List<GlobalKey>.generate(widget.items.length, (_) => GlobalKey());
 
-    _animController = AnimationController(
+    _animController = BoundedSingleMotionController(
       vsync: this,
-      duration: const Duration(milliseconds: 200),
-      reverseDuration: const Duration(milliseconds: 140),
+      motion: _openMotion,
+      initialValue: 0.0,
+      velocityTracking: const VelocityTracking.off(),
     );
 
     _scaleAnimation = Tween<double>(begin: 0.15, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _animController,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      ),
+      _animController,
     );
 
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _animController,
-        curve: const Interval(0.0, 0.7, curve: Curves.easeOut),
-        reverseCurve: Curves.easeInCubic,
-      ),
+    _fadeAnimation = _Clamp01Animation(
+      Tween<double>(begin: 0.0, end: 1.4).animate(_animController),
     );
 
     _animController.forward();
@@ -629,6 +716,26 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
     }
   }
 
+  @override
+  void didUpdateWidget(_NixPopupMenuOverlay<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.items != widget.items) {
+      _cachedHasEllipsis = null;
+      _cachedMeasuredWidth = null;
+      if (oldWidget.items.length != widget.items.length) {
+        _itemKeys = List<GlobalKey>.generate(
+          widget.items.length,
+          (_) => GlobalKey(),
+        );
+        final currentHighlight = _highlightedIndexNotifier.value;
+        if (currentHighlight != null &&
+            currentHighlight >= widget.items.length) {
+          _highlightedIndexNotifier.value = null;
+        }
+      }
+    }
+  }
+
   void updatePointerPosition(Offset globalPosition) {
     if (!mounted || _isClosing) return;
 
@@ -637,15 +744,17 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
       final key = _itemKeys[i];
       final itemContext = key.currentContext;
       if (itemContext != null) {
-        final renderBox = itemContext.findRenderObject() as RenderBox?;
-        if (renderBox != null && renderBox.hasSize && renderBox.attached) {
-          final localPos = renderBox.globalToLocal(globalPosition);
-          // Expand vertical bounds slightly across the 2px gap for seamless dragging
+        final renderObject = itemContext.findRenderObject();
+        if (renderObject is RenderBox &&
+            renderObject.hasSize &&
+            renderObject.attached) {
+          final localPos = renderObject.globalToLocal(globalPosition);
+          // Expand vertical bounds slightly across the gap for seamless dragging.
           final hitRect = Rect.fromLTWH(
             0.0,
             -widget.gap / 2.0,
-            renderBox.size.width,
-            renderBox.size.height + widget.gap,
+            renderObject.size.width,
+            renderObject.size.height + widget.gap,
           );
           if (hitRect.contains(localPos)) {
             foundIndex = i;
@@ -655,10 +764,8 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
       }
     }
 
-    if (foundIndex != _highlightedIndex) {
-      setState(() {
-        _highlightedIndex = foundIndex;
-      });
+    if (foundIndex != _highlightedIndexNotifier.value) {
+      _highlightedIndexNotifier.value = foundIndex;
       if (foundIndex != null &&
           widget.items[foundIndex].enabled &&
           widget.enableHaptics) {
@@ -670,8 +777,9 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
   void handleDragRelease(Offset releasePosition, Rect triggerRect) {
     if (!mounted || _isClosing) return;
 
-    if (_highlightedIndex != null) {
-      final selectedItem = widget.items[_highlightedIndex!];
+    final highlightedIndex = _highlightedIndexNotifier.value;
+    if (highlightedIndex != null) {
+      final selectedItem = widget.items[highlightedIndex];
       if (selectedItem.enabled) {
         _selectItem(selectedItem);
         return;
@@ -679,38 +787,44 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
     }
 
     // If released on or near the trigger widget itself without dragging to an item,
-    // remain open in tap mode so user can comfortably tap an item!
+    // remain open in tap mode so user can comfortably tap an item.
     final safeTriggerRect = triggerRect.inflate(12.0);
     if (safeTriggerRect.contains(releasePosition)) {
-      setState(() {
-        _isDragSession = false;
-        _highlightedIndex = null;
-      });
+      _highlightedIndexNotifier.value = null;
+      if (_isDragSession) {
+        setState(() {
+          _isDragSession = false;
+        });
+      }
       return;
     }
 
-    // Otherwise, dragged away and released in empty space: cancel & dismiss
+    // Dragged away and released in empty space: cancel and dismiss.
     dismiss(null);
   }
 
   void _selectItem(NixPopupMenuItem<T> item) {
     if (!item.enabled || _isClosing) return;
-    _isClosing = true;
+    setState(() {
+      _isClosing = true;
+    });
 
     item.onTap?.call();
     widget.onSelected(item.value);
 
-    _animController.reverse().then((_) {
+    _animController.motion = _closeMotion;
+    _animController.animateTo(0.0).then((_) {
       if (mounted) {
-        widget.overlayEntry.remove();
-        widget.controller.onDismissed();
+        widget.controller.removeEntry();
       }
     });
   }
 
   void dismiss(T? result) {
     if (_isClosing) return;
-    _isClosing = true;
+    setState(() {
+      _isClosing = true;
+    });
 
     if (result == null) {
       widget.onCanceled?.call();
@@ -718,27 +832,25 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
       widget.onSelected(result);
     }
 
-    _animController.reverse().then((_) {
+    _animController.motion = _closeMotion;
+    _animController.animateTo(0.0).then((_) {
       if (mounted) {
-        widget.overlayEntry.remove();
-        widget.controller.onDismissed();
+        widget.controller.removeEntry();
       }
     });
   }
 
   @override
   void dispose() {
+    _highlightedIndexNotifier.dispose();
     _animController.dispose();
     super.dispose();
   }
 
   bool _checkHasEllipsis() {
-    for (final item in widget.items) {
-      if (_hasEllipsis(item.label) || _hasEllipsis(item.customChild)) {
-        return true;
-      }
-    }
-    return false;
+    return _cachedHasEllipsis ??= widget.items.any(
+      (item) => _hasEllipsis(item.label) || _hasEllipsis(item.customChild),
+    );
   }
 
   bool _hasEllipsis(Widget? widget) {
@@ -754,19 +866,33 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
     return false;
   }
 
-  double _measureMaxItemWidth(BuildContext context) {
-    final theme = Theme.of(context);
-    final textStyle = (theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(
+  double _measureMaxItemWidth(
+    BuildContext context,
+    TextTheme textTheme,
+    TextDirection textDirection,
+    TextScaler textScaler,
+  ) {
+    final textStyle = (textTheme.bodyMedium ?? const TextStyle()).copyWith(
       fontWeight: FontWeight.w500,
     );
+    final trailingStyle = (textTheme.labelMedium ?? const TextStyle()).copyWith(
+      fontWeight: FontWeight.w500,
+    );
+
+    if (_cachedMeasuredWidth != null &&
+        _cachedMeasureBodyStyle == textStyle &&
+        _cachedMeasureTrailingStyle == trailingStyle &&
+        _cachedMeasureDirection == textDirection &&
+        _cachedMeasureScaler == textScaler) {
+      return _cachedMeasuredWidth!;
+    }
 
     double maxItemWidth = 0.0;
 
     for (final item in widget.items) {
       double itemWidth = 0.0;
 
-      final EdgeInsets resolvedItemPadding =
-          item.padding.resolve(Directionality.maybeOf(context));
+      final EdgeInsets resolvedItemPadding = item.padding.resolve(textDirection);
       itemWidth += resolvedItemPadding.horizontal;
 
       if (item.icon != null) {
@@ -774,16 +900,17 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
       }
 
       if (item.trailing != null) {
-        if (item.trailing is Text) {
-          final trailingText = (item.trailing as Text).data ?? '';
+        final trailing = item.trailing;
+        if (trailing is Text) {
+          final trailingText =
+              trailing.data ?? trailing.textSpan?.toPlainText() ?? '';
           final painter = TextPainter(
             text: TextSpan(
               text: trailingText,
-              style: (theme.textTheme.labelMedium ?? const TextStyle()).copyWith(
-                fontWeight: FontWeight.w500,
-              ),
+              style: trailingStyle.merge(trailing.style),
             ),
-            textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+            textDirection: textDirection,
+            textScaler: textScaler,
             maxLines: 1,
           )..layout();
           itemWidth += painter.width + 8.0;
@@ -793,20 +920,19 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
         }
       }
 
-      if (item.label is Text) {
-        final textWidget = item.label as Text;
-        final text = textWidget.data ?? textWidget.textSpan?.toPlainText() ?? '';
-        final style = textStyle.merge(textWidget.style);
-
+      final label = item.label;
+      if (label is Text) {
+        final text = label.data ?? label.textSpan?.toPlainText() ?? '';
         final painter = TextPainter(
-          text: TextSpan(text: text, style: style),
-          textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+          text: TextSpan(text: text, style: textStyle.merge(label.style)),
+          textDirection: textDirection,
+          textScaler: textScaler,
           maxLines: 1,
         )..layout();
 
         itemWidth += painter.width;
         painter.dispose();
-      } else if (item.label != null) {
+      } else if (label != null) {
         itemWidth += 140.0;
       }
 
@@ -815,58 +941,31 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
       }
     }
 
-    return maxItemWidth > 0 ? (maxItemWidth + widget.padding.horizontal + 6.0) : 0.0;
+    _cachedMeasureBodyStyle = textStyle;
+    _cachedMeasureTrailingStyle = trailingStyle;
+    _cachedMeasureDirection = textDirection;
+    _cachedMeasureScaler = textScaler;
+    return _cachedMeasuredWidth = maxItemWidth > 0
+        ? (maxItemWidth + widget.padding.horizontal + 6.0)
+        : 0.0;
   }
 
-  Widget _buildItem(
-    NixPopupMenuItem<T> item,
-    int index,
-    int totalCount,
-    bool hasEllipsis,
-  ) {
-    final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
-    final colors = theme.colorScheme;
-
+  Widget _buildItem({
+    required NixPopupMenuItem<T> item,
+    required int index,
+    required int totalCount,
+    required bool hasEllipsis,
+    required ColorScheme colors,
+    required TextTheme textTheme,
+    required NixThemeData? nixTheme,
+  }) {
     final itemRadius = NixPopupMenu.computeItemRadius(index, totalCount);
-    final isHighlighted = _highlightedIndex == index;
     final isDestructive = item.isDestructive;
     final isEnabled = item.enabled;
-
-    Color itemBgColor;
-    if (!isEnabled) {
-      itemBgColor = Colors.transparent;
-    } else if (isHighlighted) {
-      if (isDestructive) {
-        itemBgColor = (nixTheme.error ?? colors.error).withValues(alpha: 0.15);
-      } else {
-        itemBgColor = (nixTheme.primary ?? colors.primary).withValues(alpha: 0.12);
-      }
-    } else {
-      itemBgColor = Colors.transparent;
-    }
-
-    Color contentColor;
-    if (!isEnabled) {
-      contentColor = colors.onSurface.withValues(alpha: 0.38);
-    } else if (isDestructive) {
-      contentColor = nixTheme.error ?? colors.error;
-    } else if (isHighlighted) {
-      contentColor = nixTheme.primary ?? colors.primary;
-    } else {
-      contentColor = colors.onSurface;
-    }
-
-    Color iconColor;
-    if (!isEnabled) {
-      iconColor = colors.onSurface.withValues(alpha: 0.38);
-    } else if (isDestructive) {
-      iconColor = nixTheme.error ?? colors.error;
-    } else if (isHighlighted) {
-      iconColor = nixTheme.primary ?? colors.primary;
-    } else {
-      iconColor = colors.onSurfaceVariant;
-    }
+    final errorColor = nixTheme?.error ?? colors.error;
+    final primaryColor = nixTheme?.primary ?? colors.primary;
+    final baseBodyStyle = textTheme.bodyMedium ?? const TextStyle();
+    final baseLabelStyle = textTheme.labelMedium ?? const TextStyle();
 
     return Material(
       key: _itemKeys[index],
@@ -879,66 +978,97 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
         onHover: isEnabled
             ? (hovered) {
                 if (!_isDragSession) {
-                  setState(() {
-                    _highlightedIndex = hovered ? index : null;
-                  });
+                  _highlightedIndexNotifier.value = hovered ? index : null;
                 }
               }
             : null,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 100),
-          curve: Curves.easeOutCubic,
-          decoration: BoxDecoration(
-            color: itemBgColor,
-            borderRadius: itemRadius,
-          ),
-          padding: item.padding,
-          constraints: BoxConstraints(minHeight: item.height),
-          child: item.customChild ??
-              Row(
-                mainAxisSize: MainAxisSize.max,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  if (item.icon != null) ...[
-                    IconTheme(
-                      data: IconThemeData(
-                        color: iconColor,
-                        size: 20.0,
-                      ),
-                      child: item.icon!,
-                    ),
-                    const SizedBox(width: 12.0),
-                  ],
-                  if (item.label != null)
-                    Expanded(
-                      child: DefaultTextStyle(
-                        style: (theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(
-                          color: contentColor,
-                          fontWeight: isHighlighted ? FontWeight.w600 : FontWeight.w500,
-                        ),
-                        maxLines: hasEllipsis ? 1 : null,
-                        overflow: hasEllipsis ? TextOverflow.ellipsis : TextOverflow.clip,
-                        child: item.label!,
-                      ),
-                    ),
-                  if (item.trailing != null) ...[
-                    const SizedBox(width: 8.0),
-                    DefaultTextStyle(
-                      style: (theme.textTheme.labelMedium ?? const TextStyle()).copyWith(
-                        color: contentColor.withValues(alpha: 0.8),
-                        fontWeight: FontWeight.w500,
-                      ),
-                      child: IconTheme(
-                        data: IconThemeData(
-                          color: iconColor,
-                          size: 18.0,
-                        ),
-                        child: item.trailing!,
-                      ),
-                    ),
-                  ],
-                ],
+        child: ValueListenableBuilder<int?>(
+          valueListenable: _highlightedIndexNotifier,
+          builder: (context, highlightedIndex, _) {
+            final isHighlighted = highlightedIndex == index;
+
+            final Color itemBgColor;
+            final Color contentColor;
+            final Color iconColor;
+            if (!isEnabled) {
+              itemBgColor = Colors.transparent;
+              contentColor = colors.onSurface.withValues(alpha: 0.38);
+              iconColor = contentColor;
+            } else {
+              if (isHighlighted) {
+                itemBgColor = isDestructive
+                    ? errorColor.withValues(alpha: 0.15)
+                    : primaryColor.withValues(alpha: 0.12);
+              } else {
+                itemBgColor = Colors.transparent;
+              }
+              if (isDestructive) {
+                contentColor = errorColor;
+                iconColor = errorColor;
+              } else if (isHighlighted) {
+                contentColor = primaryColor;
+                iconColor = primaryColor;
+              } else {
+                contentColor = colors.onSurface;
+                iconColor = colors.onSurfaceVariant;
+              }
+            }
+
+            return NixMotionContainer(
+              motion: NixMotion.effects.scaleTo(
+                const Duration(milliseconds: 100),
               ),
+              decoration: BoxDecoration(
+                color: itemBgColor,
+                borderRadius: itemRadius,
+              ),
+              padding: item.padding,
+              constraints: BoxConstraints(minHeight: item.height),
+              child: item.customChild ??
+                  Row(
+                    mainAxisSize: MainAxisSize.max,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (item.icon != null) ...[
+                        IconTheme(
+                          data: IconThemeData(color: iconColor, size: 20.0),
+                          child: item.icon!,
+                        ),
+                        const SizedBox(width: 12.0),
+                      ],
+                      if (item.label != null)
+                        Expanded(
+                          child: DefaultTextStyle(
+                            style: baseBodyStyle.copyWith(
+                              color: contentColor,
+                              fontWeight: isHighlighted
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
+                            maxLines: hasEllipsis ? 1 : null,
+                            overflow: hasEllipsis
+                                ? TextOverflow.ellipsis
+                                : TextOverflow.clip,
+                            child: item.label!,
+                          ),
+                        ),
+                      if (item.trailing != null) ...[
+                        const SizedBox(width: 8.0),
+                        DefaultTextStyle(
+                          style: baseLabelStyle.copyWith(
+                            color: contentColor.withValues(alpha: 0.8),
+                            fontWeight: FontWeight.w500,
+                          ),
+                          child: IconTheme(
+                            data: IconThemeData(color: iconColor, size: 18.0),
+                            child: item.trailing!,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+            );
+          },
         ),
       ),
     );
@@ -947,27 +1077,31 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
+    final nixTheme = NixThemeData.maybeOverrideOf(context);
     final colors = theme.colorScheme;
-    final mediaQuery = MediaQuery.of(context);
+    final screenSize = MediaQuery.sizeOf(context);
+    final screenPadding = MediaQuery.paddingOf(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
 
-    final resolvedBg = widget.backgroundColor ??
-        (nixTheme.surfaceContainerHigh ??
-            (colors.brightness == Brightness.dark
-                ? colors.surfaceContainerHigh
-                : colors.surface));
+    final resolvedBg =
+        widget.backgroundColor ??
+        nixTheme?.surfaceContainerHigh ??
+        (colors.brightness == Brightness.dark
+            ? colors.surfaceContainerHigh
+            : colors.surface);
 
-    // No border by default; only apply border if developer set borderColor
+    // No border by default; only apply border if developer set borderColor.
     final BorderSide resolvedBorderSide = widget.borderColor != null
         ? BorderSide(color: widget.borderColor!, width: 1.0)
         : BorderSide.none;
 
-    final screenWidth = mediaQuery.size.width;
-    final screenHeight = mediaQuery.size.height;
+    final screenWidth = screenSize.width;
+    final screenHeight = screenSize.height;
     final targetCenter = widget.triggerRect.center;
 
-    final maxAllowedOnScreen =
-        (screenWidth - mediaQuery.padding.horizontal - 16.0).clamp(100.0, double.infinity);
+    final maxAllowedOnScreen = (screenWidth - screenPadding.horizontal - 16.0)
+        .clamp(100.0, double.infinity);
 
     final bool hasEllipsis = _checkHasEllipsis();
     final double resolvedMaxWidth;
@@ -976,30 +1110,42 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
     const double defaultWidth = 200.0;
 
     if (widget.maxWidth != null) {
-      // 1. Developer set maxWidth manually: strictly respect it
+      // 1. Developer set maxWidth manually: strictly respect it.
       resolvedMaxWidth = widget.maxWidth!.clamp(40.0, maxAllowedOnScreen);
-      resolvedMinWidth =
-          (widget.minWidth ?? math.min(defaultWidth, resolvedMaxWidth)).clamp(0.0, resolvedMaxWidth);
+      resolvedMinWidth = (widget.minWidth ??
+              math.min(defaultWidth, resolvedMaxWidth))
+          .clamp(0.0, resolvedMaxWidth);
+    } else if (hasEllipsis) {
+      // 2. If developer added overflow ellipsis/fade, clamp to default 200.0.
+      resolvedMaxWidth = math.min(defaultWidth, maxAllowedOnScreen);
+      resolvedMinWidth = (widget.minWidth ?? resolvedMaxWidth).clamp(
+        0.0,
+        resolvedMaxWidth,
+      );
     } else {
-      // 2. Default maxWidth is 200.0
-      if (hasEllipsis) {
-        // If developer added overflow: TextOverflow.ellipsis or fade, clamp to default 200.0
-        resolvedMaxWidth = math.min(defaultWidth, maxAllowedOnScreen);
-        resolvedMinWidth = (widget.minWidth ?? resolvedMaxWidth).clamp(0.0, resolvedMaxWidth);
+      // 3. Adapt to longest text content if wider than default 200.0.
+      final measured = _measureMaxItemWidth(
+        context,
+        theme.textTheme,
+        textDirection,
+        textScaler,
+      );
+      if (measured > defaultWidth) {
+        resolvedMaxWidth = math.min(measured.ceilToDouble(), maxAllowedOnScreen);
+        resolvedMinWidth = (widget.minWidth ?? defaultWidth).clamp(
+          0.0,
+          resolvedMaxWidth,
+        );
       } else {
-        // If text is longer than maxWidth, adapt to text content
-        final measured = _measureMaxItemWidth(context);
-        if (measured > defaultWidth) {
-          resolvedMaxWidth = math.min(measured.ceilToDouble(), maxAllowedOnScreen);
-          resolvedMinWidth = (widget.minWidth ?? defaultWidth).clamp(0.0, resolvedMaxWidth);
-        } else {
-          resolvedMaxWidth = math.min(defaultWidth, maxAllowedOnScreen);
-          resolvedMinWidth = (widget.minWidth ?? resolvedMaxWidth).clamp(0.0, resolvedMaxWidth);
-        }
+        resolvedMaxWidth = math.min(defaultWidth, maxAllowedOnScreen);
+        resolvedMinWidth = (widget.minWidth ?? resolvedMaxWidth).clamp(
+          0.0,
+          resolvedMaxWidth,
+        );
       }
     }
 
-    // Origin-aware transform alignment: scale in/out relative to the trigger position
+    // Origin-aware transform alignment: scale in/out relative to the trigger position.
     final double originX;
     if (targetCenter.dx > screenWidth * 0.6) {
       originX = 1.0;
@@ -1011,9 +1157,11 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
 
     final double yBelow = widget.triggerRect.bottom + widget.offset.dy;
     final double estimatedHeight = widget.items.length * 44.0 + 8.0;
-    final bool opensBelow = widget.position == NixPopupPosition.below ||
+    final bool opensBelow =
+        widget.position == NixPopupPosition.below ||
         (widget.position == NixPopupPosition.auto &&
-            yBelow + estimatedHeight <= screenHeight - mediaQuery.padding.bottom - 8.0);
+            yBelow + estimatedHeight <=
+                screenHeight - screenPadding.bottom - 8.0);
 
     final double originY = opensBelow ? -1.0 : 1.0;
     final transformAlignment = Alignment(originX, originY);
@@ -1021,103 +1169,122 @@ class _NixPopupMenuOverlayState<T> extends State<_NixPopupMenuOverlay<T>>
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Barrier layer to detect any outside interaction (tap, scroll, drag, pan) and dismiss
+        // Barrier layer to detect outside interaction (tap, scroll, drag, pan) and dismiss.
         Positioned.fill(
-          child: Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (event) {
-              if (widget.barrierDismissible) {
-                dismiss(null);
-              }
-            },
-            onPointerSignal: (event) {
-              if (event is PointerScrollEvent && widget.barrierDismissible) {
-                dismiss(null);
-              }
-            },
-            onPointerPanZoomStart: (event) {
-              if (widget.barrierDismissible) {
-                dismiss(null);
-              }
-            },
-            child: GestureDetector(
+          child: IgnorePointer(
+            ignoring: _isClosing,
+            child: Listener(
               behavior: HitTestBehavior.opaque,
-              onTap: widget.barrierDismissible ? () => dismiss(null) : null,
-              onVerticalDragStart: widget.barrierDismissible ? (_) => dismiss(null) : null,
-              onHorizontalDragStart: widget.barrierDismissible ? (_) => dismiss(null) : null,
-              child: Container(
-                color: widget.barrierColor,
+              onPointerDown: widget.barrierDismissible
+                  ? (_) => dismiss(null)
+                  : null,
+              onPointerSignal: (event) {
+                if (event is PointerScrollEvent && widget.barrierDismissible) {
+                  dismiss(null);
+                }
+              },
+              onPointerPanZoomStart: widget.barrierDismissible
+                  ? (_) => dismiss(null)
+                  : null,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.barrierDismissible ? () => dismiss(null) : null,
+                onVerticalDragStart: widget.barrierDismissible
+                    ? (_) => dismiss(null)
+                    : null,
+                onHorizontalDragStart: widget.barrierDismissible
+                    ? (_) => dismiss(null)
+                    : null,
+                child: ColoredBox(color: widget.barrierColor),
               ),
             ),
           ),
         ),
 
-        // Popup Container positioned relative to targetRect
+        // Popup Container positioned relative to targetRect.
         CustomSingleChildLayout(
           delegate: _NixPopupMenuLayoutDelegate(
             targetRect: widget.triggerRect,
-            screenPadding: mediaQuery.padding + const EdgeInsets.all(8.0),
+            screenPadding: screenPadding + const EdgeInsets.all(8.0),
             position: widget.position,
             offset: widget.offset,
           ),
-          child: AnimatedBuilder(
-            animation: _animController,
-            builder: (context, child) {
-              return Transform.scale(
-                scale: _scaleAnimation.value,
-                alignment: transformAlignment,
-                child: Opacity(
-                  opacity: _fadeAnimation.value,
-                  child: child,
-                ),
-              );
-            },
-            child: Listener(
-              onPointerMove: (event) {
-                if (_isDragSession) {
-                  updatePointerPosition(event.position);
-                }
-              },
-              onPointerUp: (event) {
-                if (_isDragSession && _highlightedIndex != null) {
-                  final item = widget.items[_highlightedIndex!];
-                  if (item.enabled) {
-                    _selectItem(item);
-                  }
-                }
-              },
-              child: Container(
-                decoration: ShapeDecoration(
-                  color: resolvedBg,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: widget.borderRadius,
-                    side: resolvedBorderSide,
-                  ),
-                  shadows: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: colors.brightness == Brightness.dark ? 0.38 : 0.12,
+          child: IgnorePointer(
+            ignoring: _isClosing,
+            child: ScaleTransition(
+              scale: _scaleAnimation,
+              alignment: transformAlignment,
+              child: FadeTransition(
+                opacity: _fadeAnimation,
+                child: RepaintBoundary(
+                  child: Listener(
+                    onPointerMove: (event) {
+                      if (_isDragSession) {
+                        updatePointerPosition(event.position);
+                      }
+                    },
+                    onPointerUp: (event) {
+                      final highlightedIndex = _highlightedIndexNotifier.value;
+                      if (_isDragSession && highlightedIndex != null) {
+                        final item = widget.items[highlightedIndex];
+                        if (item.enabled) {
+                          _selectItem(item);
+                        }
+                      }
+                    },
+                    child: Container(
+                      decoration: ShapeDecoration(
+                        color: resolvedBg,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: widget.borderRadius,
+                          side: resolvedBorderSide,
+                        ),
+                        shadows: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: colors.brightness == Brightness.dark
+                                  ? 0.38
+                                  : 0.12,
+                            ),
+                            blurRadius: 18.0,
+                            spreadRadius: 0.0,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
                       ),
-                      blurRadius: 18.0,
-                      spreadRadius: 0.0,
-                      offset: const Offset(0, 6),
+                      padding: widget.padding,
+                      constraints: BoxConstraints(
+                        minWidth: resolvedMinWidth,
+                        maxWidth: resolvedMaxWidth,
+                      ),
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(
+                          context,
+                        ).copyWith(overscroll: false),
+                        child: SingleChildScrollView(
+                          primary: false,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (int i = 0; i < widget.items.length; i++) ...[
+                                if (i > 0) SizedBox(height: widget.gap),
+                                _buildItem(
+                                  item: widget.items[i],
+                                  index: i,
+                                  totalCount: widget.items.length,
+                                  hasEllipsis: hasEllipsis,
+                                  colors: colors,
+                                  textTheme: theme.textTheme,
+                                  nixTheme: nixTheme,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  ],
-                ),
-                padding: widget.padding,
-                constraints: BoxConstraints(
-                  minWidth: resolvedMinWidth,
-                  maxWidth: resolvedMaxWidth,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (int i = 0; i < widget.items.length; i++) ...[
-                      if (i > 0) SizedBox(height: widget.gap),
-                      _buildItem(widget.items[i], i, widget.items.length, hasEllipsis),
-                    ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -1218,9 +1385,21 @@ Future<T?> showNixPopupMenu<T>({
   Color barrierColor = Colors.transparent,
   bool barrierDismissible = true,
   bool enableHaptics = true,
+  Motion? motion,
+  Motion? closeMotion,
 }) {
+  if (items.isEmpty) {
+    return Future<T?>.value(null);
+  }
+
   final completer = Completer<T?>();
-  final overlayState = Overlay.maybeOf(context, rootOverlay: true) ?? Overlay.of(context);
+  final overlayState =
+      Overlay.maybeOf(context, rootOverlay: true) ?? Overlay.of(context);
+  final capturedThemes = InheritedTheme.capture(
+    from: context,
+    to: overlayState.context,
+  );
+  final capturedNixTheme = context.getInheritedWidgetOfExactType<NixTheme>();
 
   Rect effectiveTargetRect;
   if (targetRect != null) {
@@ -1228,15 +1407,16 @@ Future<T?> showNixPopupMenu<T>({
   } else if (position != null) {
     effectiveTargetRect = Rect.fromLTWH(position.dx, position.dy, 1, 1);
   } else {
-    final renderBox = context.findRenderObject() as RenderBox?;
-    if (renderBox != null && renderBox.hasSize) {
-      effectiveTargetRect = renderBox.localToGlobal(Offset.zero) & renderBox.size;
+    final renderObject = context.findRenderObject();
+    if (renderObject is RenderBox &&
+        renderObject.attached &&
+        renderObject.hasSize) {
+      effectiveTargetRect =
+          renderObject.localToGlobal(Offset.zero) & renderObject.size;
     } else {
       effectiveTargetRect = Rect.zero;
     }
   }
-
-  late final OverlayEntry overlayEntry;
 
   final controller = _NixPopupMenuOverlayController<T>(
     onDismissed: () {
@@ -1246,11 +1426,10 @@ Future<T?> showNixPopupMenu<T>({
     },
   );
 
-  overlayEntry = OverlayEntry(
+  final overlayEntry = OverlayEntry(
     builder: (overlayContext) {
-      return _NixPopupMenuOverlay<T>(
+      Widget child = _NixPopupMenuOverlay<T>(
         controller: controller,
-        overlayEntry: overlayEntry,
         triggerRect: effectiveTargetRect,
         items: items,
         initialPointerPosition: null,
@@ -1267,6 +1446,8 @@ Future<T?> showNixPopupMenu<T>({
         barrierColor: barrierColor,
         barrierDismissible: barrierDismissible,
         enableHaptics: enableHaptics,
+        motion: motion,
+        closeMotion: closeMotion,
         onSelected: (val) {
           if (!completer.isCompleted) {
             completer.complete(val);
@@ -1278,6 +1459,10 @@ Future<T?> showNixPopupMenu<T>({
           }
         },
       );
+      if (capturedNixTheme != null) {
+        child = NixTheme(data: capturedNixTheme.data, child: child);
+      }
+      return capturedThemes.wrap(child);
     },
   );
 

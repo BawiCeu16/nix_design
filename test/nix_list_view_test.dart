@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -133,9 +135,9 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(useMaterial3: true),
-            home: Scaffold(
+            home: const Scaffold(
               body: NixListView(
-                children: const [
+                children: [
                   NixListItem(
                     title: Text('Track 1'),
                     subtitle: Text('Artist 1'),
@@ -179,10 +181,10 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(useMaterial3: true),
-            home: Scaffold(
+            home: const Scaffold(
               body: NixListView(
                 enableInnerClipping: false,
-                children: const [
+                children: [
                   NixListItem(title: Text('No Clip 1')),
                   NixListItem(title: Text('No Clip 2')),
                 ],
@@ -204,10 +206,10 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(useMaterial3: true),
-            home: Scaffold(
+            home: const Scaffold(
               body: NixListView(
                 clipBehavior: Clip.none,
-                children: const [
+                children: [
                   NixListItem(title: Text('No Clip None 1')),
                   NixListItem(title: Text('No Clip None 2')),
                 ],
@@ -229,10 +231,10 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData(useMaterial3: true),
-          home: Scaffold(
+          home: const Scaffold(
             body: NixListView(
               innerClipBorderRadius: customRadius,
-              children: const [NixListItem(title: Text('Custom Radius Item'))],
+              children: [NixListItem(title: Text('Custom Radius Item'))],
             ),
           ),
         ),
@@ -325,10 +327,10 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(useMaterial3: true),
-            home: Scaffold(
+            home: const Scaffold(
               body: NixListView(
                 playingIndex: 1,
-                children: const [
+                children: [
                   NixListItem(title: Text('Song 1')),
                   NixListItem(title: Text('Song 2')),
                   NixListItem(title: Text('Song 3')),
@@ -339,11 +341,11 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 100));
 
-        final song2Container = tester.widget<AnimatedContainer>(
+        final song2Container = tester.widget<NixMotionContainer>(
           find
               .ancestor(
                 of: find.text('Song 2'),
-                matching: find.byType(AnimatedContainer),
+                matching: find.byType(NixMotionContainer),
               )
               .first,
         );
@@ -1132,7 +1134,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(useMaterial3: true),
-            home: Scaffold(
+            home: const Scaffold(
               body: SizedBox(
                 width: 400,
                 height: 300,
@@ -1140,12 +1142,9 @@ void main() {
                   children: [
                     NixListItem(
                       isSelected: true,
-                      title: const Text('Selected Track'),
+                      title: Text('Selected Track'),
                     ),
-                    NixListItem(
-                      isPlaying: true,
-                      title: const Text('Playing Track'),
-                    ),
+                    NixListItem(isPlaying: true, title: Text('Playing Track')),
                   ],
                 ),
               ),
@@ -1159,10 +1158,10 @@ void main() {
         final selectedFinder = find
             .ancestor(
               of: find.text('Selected Track'),
-              matching: find.byType(AnimatedContainer),
+              matching: find.byType(NixMotionContainer),
             )
             .first;
-        final selectedContainer = tester.widget<AnimatedContainer>(
+        final selectedContainer = tester.widget<NixMotionContainer>(
           selectedFinder,
         );
         final selectedDecoration =
@@ -1178,10 +1177,10 @@ void main() {
         final playingFinder = find
             .ancestor(
               of: find.text('Playing Track'),
-              matching: find.byType(AnimatedContainer),
+              matching: find.byType(NixMotionContainer),
             )
             .first;
-        final playingContainer = tester.widget<AnimatedContainer>(
+        final playingContainer = tester.widget<NixMotionContainer>(
           playingFinder,
         );
         final playingDecoration = playingContainer.decoration as BoxDecoration;
@@ -1530,16 +1529,16 @@ void main() {
       'default select and play have no border and flat elevation (no shadow) exactly like multi-select',
       (tester) async {
         await tester.pumpWidget(
-          MaterialApp(
+          const MaterialApp(
             home: Scaffold(
               body: SizedBox(
                 width: 400,
                 height: 300,
                 child: NixListView(
                   selectionMode: NixSelectionMode.single,
-                  selectedIndices: const {0},
+                  selectedIndices: {0},
                   playingIndex: 1,
-                  children: const [
+                  children: [
                     NixListItem(title: Text('Selected Item')),
                     NixListItem(title: Text('Playing Item')),
                   ],
@@ -1550,25 +1549,25 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 100));
 
-        // Inspect card surface AnimatedContainers of both items
+        // Inspect card surface NixMotionContainers of both items
         final selectedFinder = find
             .ancestor(
               of: find.text('Selected Item'),
-              matching: find.byType(AnimatedContainer),
+              matching: find.byType(NixMotionContainer),
             )
             .first;
         final playingFinder = find
             .ancestor(
               of: find.text('Playing Item'),
-              matching: find.byType(AnimatedContainer),
+              matching: find.byType(NixMotionContainer),
             )
             .first;
 
         final selectedDecor =
-            tester.widget<AnimatedContainer>(selectedFinder).decoration
+            tester.widget<NixMotionContainer>(selectedFinder).decoration
                 as BoxDecoration;
         final playingDecor =
-            tester.widget<AnimatedContainer>(playingFinder).decoration
+            tester.widget<NixMotionContainer>(playingFinder).decoration
                 as BoxDecoration;
 
         // Both selected and playing item surfaces have no border and are flat (no shadow) by default
@@ -1857,7 +1856,7 @@ void main() {
 
         // Check reduced swipe shadow (alpha: 0.06, blurRadius: 6.0)
         final container = tester
-            .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+            .widgetList<NixMotionContainer>(find.byType(NixMotionContainer))
             .first;
         final decor = container.decoration as BoxDecoration;
         expect(decor.boxShadow, isNotNull);
@@ -1957,11 +1956,11 @@ void main() {
       await swipeGesture.moveBy(const Offset(180.0, 0.0));
       await tester.pump();
 
-      // Verify AnimatedScale is present in the swipe background
+      // Verify NixMotionScale is present in the swipe background
       expect(
         find.descendant(
           of: find.byType(NixListItem),
-          matching: find.byType(AnimatedScale),
+          matching: find.byType(NixMotionScale),
         ),
         findsOneWidget,
       );
@@ -1971,17 +1970,17 @@ void main() {
     });
 
     testWidgets(
-      'Reorder drag provides smooth 140ms animation for slot shifting and drop target',
+      'Reorder drag provides smooth motor animation for slot shifting and drop target',
       (tester) async {
         await tester.pumpWidget(
-          MaterialApp(
+          const MaterialApp(
             home: Scaffold(
               body: SizedBox(
                 width: 400,
                 height: 300,
                 child: NixListView(
                   reorderable: true,
-                  children: const [
+                  children: [
                     NixListItem(title: Text('Alpha')),
                     NixListItem(title: Text('Beta')),
                   ],
@@ -1992,13 +1991,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Check that AnimatedSlide widgets have smooth 140ms animation with easeOutCubic curve
-        final slides = tester.widgetList<AnimatedSlide>(
-          find.byType(AnimatedSlide),
+        // Check that NixMotionSlide widgets use motor motion
+        final slides = tester.widgetList<NixMotionSlide>(
+          find.byType(NixMotionSlide),
         );
         for (final slide in slides) {
-          expect(slide.duration, equals(const Duration(milliseconds: 140)));
-          expect(slide.curve, equals(Curves.easeOutCubic));
+          expect(slide.motion, isNotNull);
         }
       },
     );
@@ -2007,14 +2005,14 @@ void main() {
       'Play list item color dynamically rounds and seals neighbor items',
       (tester) async {
         await tester.pumpWidget(
-          MaterialApp(
+          const MaterialApp(
             home: Scaffold(
               body: SizedBox(
                 width: 400,
                 height: 400,
                 child: NixListView(
                   playingIndex: 1,
-                  children: const [
+                  children: [
                     NixListItem(title: Text('Track 0')),
                     NixListItem(title: Text('Track 1 (Playing)')),
                     NixListItem(title: Text('Track 2')),
@@ -2026,26 +2024,26 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 200));
 
-        // Find the 3 card surface AnimatedContainers
+        // Find the 3 card surface NixMotionContainers
         final itemFinders = [
           find.ancestor(
             of: find.text('Track 0'),
-            matching: find.byType(AnimatedContainer),
+            matching: find.byType(NixMotionContainer),
           ),
           find.ancestor(
             of: find.text('Track 1 (Playing)'),
-            matching: find.byType(AnimatedContainer),
+            matching: find.byType(NixMotionContainer),
           ),
           find.ancestor(
             of: find.text('Track 2'),
-            matching: find.byType(AnimatedContainer),
+            matching: find.byType(NixMotionContainer),
           ),
         ];
 
         // Track 0 (unselected, before playing item):
         // Top corners: 12.0 (first item)
         // Bottom corners: 12.0 (sealed because next item is playing)
-        final card0 = tester.widget<AnimatedContainer>(itemFinders[0].first);
+        final card0 = tester.widget<NixMotionContainer>(itemFinders[0].first);
         final deco0 = card0.decoration as BoxDecoration;
         final br0 = deco0.borderRadius as BorderRadius;
         expect(br0.topLeft.x, equals(12.0));
@@ -2055,7 +2053,7 @@ void main() {
 
         // Track 1 (isolated playing item):
         // All 4 corners dynamically rounded to 12.0
-        final card1 = tester.widget<AnimatedContainer>(itemFinders[1].first);
+        final card1 = tester.widget<NixMotionContainer>(itemFinders[1].first);
         final deco1 = card1.decoration as BoxDecoration;
         final br1 = deco1.borderRadius as BorderRadius;
         expect(br1.topLeft.x, equals(12.0));
@@ -2066,7 +2064,7 @@ void main() {
         // Track 2 (unselected, after playing item):
         // Top corners: 12.0 (sealed because prev item is playing)
         // Bottom corners: 12.0 (last item)
-        final card2 = tester.widget<AnimatedContainer>(itemFinders[2].first);
+        final card2 = tester.widget<NixMotionContainer>(itemFinders[2].first);
         final deco2 = card2.decoration as BoxDecoration;
         final br2 = deco2.borderRadius as BorderRadius;
         expect(br2.topLeft.x, equals(12.0));
@@ -2080,15 +2078,15 @@ void main() {
       'Selected list items color dynamically rounds according to segmented position and multi-selection groups',
       (tester) async {
         await tester.pumpWidget(
-          MaterialApp(
+          const MaterialApp(
             home: Scaffold(
               body: SizedBox(
                 width: 400,
                 height: 400,
                 child: NixListView(
                   selectionMode: NixSelectionMode.multi,
-                  selectedIndices: const {1, 2},
-                  children: const [
+                  selectedIndices: {1, 2},
+                  children: [
                     NixListItem(title: Text('Item 0')),
                     NixListItem(title: Text('Item 1 (Selected)')),
                     NixListItem(title: Text('Item 2 (Selected)')),
@@ -2101,11 +2099,11 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 200));
 
-        final card0 = tester.widget<AnimatedContainer>(
+        final card0 = tester.widget<NixMotionContainer>(
           find
               .ancestor(
                 of: find.text('Item 0'),
-                matching: find.byType(AnimatedContainer),
+                matching: find.byType(NixMotionContainer),
               )
               .first,
         );
@@ -2115,11 +2113,11 @@ void main() {
         expect(br0.topLeft.x, equals(12.0));
         expect(br0.bottomLeft.x, equals(12.0));
 
-        final card1 = tester.widget<AnimatedContainer>(
+        final card1 = tester.widget<NixMotionContainer>(
           find
               .ancestor(
                 of: find.text('Item 1 (Selected)'),
-                matching: find.byType(AnimatedContainer),
+                matching: find.byType(NixMotionContainer),
               )
               .first,
         );
@@ -2133,11 +2131,11 @@ void main() {
         expect(br1.bottomLeft.x, equals(6.0));
         expect(br1.bottomRight.x, equals(6.0));
 
-        final card2 = tester.widget<AnimatedContainer>(
+        final card2 = tester.widget<NixMotionContainer>(
           find
               .ancestor(
                 of: find.text('Item 2 (Selected)'),
-                matching: find.byType(AnimatedContainer),
+                matching: find.byType(NixMotionContainer),
               )
               .first,
         );
@@ -2151,11 +2149,11 @@ void main() {
         expect(br2.bottomLeft.x, equals(12.0));
         expect(br2.bottomRight.x, equals(12.0));
 
-        final card3 = tester.widget<AnimatedContainer>(
+        final card3 = tester.widget<NixMotionContainer>(
           find
               .ancestor(
                 of: find.text('Item 3'),
-                matching: find.byType(AnimatedContainer),
+                matching: find.byType(NixMotionContainer),
               )
               .first,
         );
@@ -2210,11 +2208,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // 1. Initial State: Track 0 is playing (has playing color highlight), handle is enabled
-        final initialContainer = tester.widget<AnimatedContainer>(
+        final initialContainer = tester.widget<NixMotionContainer>(
           find
               .ancestor(
                 of: find.text('Action Track 0'),
-                matching: find.byType(AnimatedContainer),
+                matching: find.byType(NixMotionContainer),
               )
               .first,
         );
@@ -2617,16 +2615,16 @@ void main() {
       'Play / Selected and Select / Multi-Select render animated selection pop and full width card with no gaps',
       (tester) async {
         await tester.pumpWidget(
-          MaterialApp(
+          const MaterialApp(
             home: Scaffold(
               body: SizedBox(
                 width: 400,
                 height: 300,
                 child: NixListView(
                   selectionMode: NixSelectionMode.multi,
-                  selectedIndices: const {0},
+                  selectedIndices: {0},
                   playingIndex: 1,
-                  children: const [
+                  children: [
                     NixListItem(title: Text('Track 0 (Selected)')),
                     NixListItem(title: Text('Track 1 (Playing)')),
                     NixListItem(title: Text('Track 2 (Normal)')),
@@ -2638,23 +2636,1314 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 100));
 
-        // AnimatedScale on selection checkmark icon
+        // NixMotionScale on selection checkmark icon
         expect(
           find.descendant(
             of: find.byType(NixListItem),
-            matching: find.byType(AnimatedScale),
+            matching: find.byType(NixMotionScale),
           ),
           findsWidgets,
         );
 
-        // AnimatedSize on selection checkbox column
+        // NixMotionSize on selection checkbox column
         expect(
           find.descendant(
             of: find.byType(NixListItem),
-            matching: find.byType(AnimatedSize),
+            matching: find.byType(NixMotionSize),
           ),
           findsWidgets,
         );
+      },
+    );
+  });
+
+  group('NixSwipeActionButton & Progressive Swipe Reveal', () {
+    testWidgets(
+      'NixSwipeActionButton morphs from circular StadiumBorder to squircle RoundedRectangleBorder on press',
+      (tester) async {
+        bool tapped = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: Scaffold(
+              body: Center(
+                child: NixSwipeActionButton.filled(
+                  icon: const Icon(Icons.share_rounded),
+                  tooltip: 'Share',
+                  onPressed: () => tapped = true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final materialFinder = find.descendant(
+          of: find.byType(NixSwipeActionButton),
+          matching: find.byType(Material),
+        );
+        expect(materialFinder, findsOneWidget);
+
+        // Resting shape is StadiumBorder (floating circle)
+        final restingMaterial = tester.widget<Material>(materialFinder);
+        expect(restingMaterial.shape, isA<StadiumBorder>());
+        expect(find.byTooltip('Share'), findsOneWidget);
+
+        // Press and hold -> Material 3 Expressive morph to RoundedRectangleBorder squircle
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(NixSwipeActionButton)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 110));
+
+        final pressedMaterial = tester.widget<Material>(materialFinder);
+        expect(pressedMaterial.shape, isA<RoundedRectangleBorder>());
+
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(tapped, isTrue);
+
+        // Restores to StadiumBorder after release
+        final releasedMaterial = tester.widget<Material>(materialFinder);
+        expect(releasedMaterial.shape, isA<StadiumBorder>());
+      },
+    );
+
+    testWidgets(
+      'NixSwipeActionButton supports all variants (filled, tonal, outlined, text, ghost), custom child, and 2/3 height width',
+      (tester) async {
+        int taps = 0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    NixSwipeActionButton.filled(
+                      height: 64.0,
+                      icon: const Icon(Icons.share_rounded),
+                      tooltip: 'Filled',
+                      onPressed: () => taps += 1,
+                    ),
+                    const SizedBox(width: 8),
+                    NixSwipeActionButton.tonal(
+                      height: 64.0,
+                      icon: const Icon(Icons.archive_rounded),
+                      label: const Text('Tonal'),
+                      shape: NixSwipeButtonShape.squircle,
+                      onPressed: () => taps += 10,
+                    ),
+                    const SizedBox(width: 8),
+                    NixSwipeActionButton.outlined(
+                      height: 64.0,
+                      icon: const Icon(Icons.push_pin_rounded),
+                      tooltip: 'Outlined',
+                      onPressed: () => taps += 100,
+                    ),
+                    const SizedBox(width: 8),
+                    NixSwipeActionButton.text(
+                      height: 64.0,
+                      icon: const Icon(Icons.edit_rounded),
+                      tooltip: 'Text',
+                      onPressed: () => taps += 1000,
+                    ),
+                    const SizedBox(width: 8),
+                    NixSwipeActionButton.ghost(
+                      height: 64.0,
+                      tooltip: 'GhostCustom',
+                      onPressed: () => taps += 10000,
+                      child: const Icon(Icons.more_horiz_rounded),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final buttons = find.byType(NixSwipeActionButton);
+        expect(buttons, findsNWidgets(5));
+
+        // Verify built-in buttons have full height (64) and width = 2/3 * height (~42.67)
+        for (int i = 0; i < 5; i++) {
+          final size = tester.getSize(buttons.at(i));
+          expect(size.height, closeTo(64.0, 0.01));
+          expect(size.width, closeTo(64.0 * (2.0 / 3.0), 0.1));
+        }
+
+        await tester.tap(find.byTooltip('Filled'));
+        await tester.tap(find.text('Tonal'));
+        await tester.tap(find.byTooltip('Outlined'));
+        await tester.tap(find.byTooltip('Text'));
+        await tester.tap(find.byTooltip('GhostCustom'));
+        await tester.pumpAndSettle();
+
+        expect(taps, equals(11111));
+      },
+    );
+
+    testWidgets(
+      'Built-in NixSwipeActionButtons render at full item height with width = 2/3 * height and stretch/snap on over-pull',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 300,
+                child: NixListView(
+                  swipeMode: NixSwipeMode.actions,
+                  children: [
+                    NixListItem(
+                      title: const Text('Physics Track'),
+                      subtitle: const Text('Full height & 2/3 width'),
+                      primaryActions: [
+                        NixSwipeAction.share(
+                          showLabel: false,
+                          onTriggered: () {},
+                        ),
+                        NixSwipeAction.archive(
+                          showLabel: false,
+                          onTriggered: () {},
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final itemHeight = tester.getSize(find.byType(NixListItem)).height;
+        expect(itemHeight, greaterThan(55.0));
+
+        final expectedRestingWidth = itemHeight * (2.0 / 3.0);
+
+        // 1. Partial drag reveals ONLY button #0 first with icon shrink while button #1 has not started
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.text('Physics Track')),
+        );
+        await gesture.moveBy(const Offset(24.0, 0.0));
+        await tester.pump();
+        await gesture.moveBy(const Offset(20.0, 0.0));
+        await tester.pump();
+
+        final actionButtonsFinder = find.byType(NixSwipeActionButton);
+        expect(actionButtonsFinder, findsNWidgets(1));
+        expect(
+          tester.getSize(actionButtonsFinder.at(0)).width,
+          lessThan(expectedRestingWidth),
+        );
+        final firstButtonWidget = tester.widget<NixSwipeActionButton>(
+          actionButtonsFinder.at(0),
+        );
+        expect(firstButtonWidget.contentScale, lessThan(1.0));
+        expect(firstButtonWidget.contentScale, greaterThanOrEqualTo(0.2));
+        expect(
+          find.descendant(
+            of: actionButtonsFinder.at(0),
+            matching: find.byWidgetPredicate(
+              (w) => w is Transform && w.transform.storage[0] < 1.0,
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        // 2. Drag further -> button #0 reaches complete resting width BEFORE button #1 emerges (also icon-shrunk)
+        await gesture.moveBy(const Offset(48.0, 0.0));
+        await tester.pump();
+        expect(actionButtonsFinder, findsNWidgets(2));
+        expect(
+          tester.getSize(actionButtonsFinder.at(0)).width,
+          closeTo(expectedRestingWidth, 0.5),
+        );
+        expect(
+          tester.getSize(actionButtonsFinder.at(1)).width,
+          lessThan(expectedRestingWidth),
+        );
+        expect(
+          tester
+              .widget<NixSwipeActionButton>(actionButtonsFinder.at(0))
+              .contentScale,
+          closeTo(1.0, 0.001),
+        );
+        expect(
+          tester
+              .widget<NixSwipeActionButton>(actionButtonsFinder.at(1))
+              .contentScale,
+          lessThan(1.0),
+        );
+        expect(
+          find.descendant(
+            of: actionButtonsFinder.at(1),
+            matching: find.byWidgetPredicate(
+              (w) => w is Transform && w.transform.storage[0] < 1.0,
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        // 3. Over-pull way past openWidth -> ALL buttons physically stretch & pull!
+        await gesture.moveBy(const Offset(220.0, 0.0));
+        await tester.pump();
+
+        final overPullWidths = [
+          for (int i = 0; i < 2; i++)
+            tester.getSize(actionButtonsFinder.at(i)).width,
+        ];
+        expect(overPullWidths[0], greaterThan(expectedRestingWidth + 4.0));
+        expect(overPullWidths[1], greaterThan(expectedRestingWidth + 4.0));
+        // Button closer to the pulled card stretches more than the inner button
+        expect(overPullWidths[1], greaterThan(overPullWidths[0]));
+
+        // 3. Release -> snaps back with spring physics to resting open position (full height, width = 2/3 * height)
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        for (int i = 0; i < 2; i++) {
+          final restingSize = tester.getSize(actionButtonsFinder.at(i));
+          expect(restingSize.height, closeTo(itemHeight, 0.1));
+          expect(restingSize.width, closeTo(expectedRestingWidth, 0.1));
+        }
+      },
+    );
+
+    testWidgets(
+      'swipePullLimit, swipeOverPullLimit, and actionButtonWidthRatio are changeable and enforce pull bounds',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 300,
+                child: NixListView(
+                  swipeMode: NixSwipeMode.actions,
+                  actionButtonWidthRatio: 1.0,
+                  swipePullLimit: 240.0,
+                  swipeOverPullLimit: 20.0,
+                  children: [
+                    NixListItem(
+                      title: const Text('Bounded Pull Item'),
+                      subtitle: const Text('Custom ratio'),
+                      primaryActions: [
+                        NixSwipeAction.share(
+                          showLabel: false,
+                          onTriggered: () {},
+                        ),
+                        NixSwipeAction.archive(
+                          showLabel: false,
+                          onTriggered: () {},
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final itemHeight = tester.getSize(find.byType(NixListItem)).height;
+
+        // Drag far right (350px) -> clamped by swipePullLimit (240px) & overPullLimit (20px)
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.text('Bounded Pull Item')),
+        );
+        await gesture.moveBy(const Offset(24.0, 0.0));
+        await tester.pump();
+        await gesture.moveBy(const Offset(350.0, 0.0));
+        await tester.pump();
+
+        final cardTransform = tester.widget<Transform>(
+          find
+              .ancestor(
+                of: find.text('Bounded Pull Item'),
+                matching: find.byWidgetPredicate(
+                  (w) => w is Transform && w.transform.getTranslation().x > 0,
+                ),
+              )
+              .first,
+        );
+        final maxExpectedOffset = math.min(
+          (itemHeight * 2) + 14.0 + 20.0,
+          240.0,
+        );
+        expect(
+          cardTransform.transform.getTranslation().x,
+          lessThanOrEqualTo(maxExpectedOffset + 0.1),
+        );
+
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        // Resting width uses custom actionButtonWidthRatio: 1.0 (1:1 of height)
+        final buttons = find.byType(NixSwipeActionButton);
+        expect(tester.getSize(buttons.at(0)).width, closeTo(itemHeight, 0.1));
+      },
+    );
+
+    testWidgets(
+      'Pressing delete expands the deleted button smoothly to take all width while siblings collapse',
+      (tester) async {
+        final List<String> items = ['Track 1', 'Track 2'];
+        bool deleted = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                return Scaffold(
+                  body: SizedBox(
+                    width: 400,
+                    height: 300,
+                    child: NixListView(
+                      swipeMode: NixSwipeMode.actions,
+                      children: [
+                        for (final title in items)
+                          NixListItem(
+                            key: ValueKey(title),
+                            title: Text(title),
+                            subtitle: const Text('Subtitle'),
+                            secondaryActions: [
+                              NixSwipeAction.favorite(
+                                showLabel: false,
+                                onTriggered: () {},
+                              ),
+                              NixSwipeAction.delete(
+                                showLabel: false,
+                                actionType: NixSwipeActionType.dismiss,
+                                onTriggered: () {
+                                  deleted = true;
+                                  setState(() => items.remove(title));
+                                },
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final itemWidth = tester.getSize(find.byType(NixListItem).first).width;
+
+        // Swipe left on Track 1 to open Favorite + Delete
+        await tester.drag(find.text('Track 1'), const Offset(-200.0, 0.0));
+        await tester.pumpAndSettle();
+
+        final initialDeleteWidth = tester
+            .getSize(find.byType(NixSwipeActionButton).at(1))
+            .width;
+
+        // Tap Delete button
+        await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+        await tester.pump();
+        // Pump partway through the 300ms physics expansion animation
+        await tester.pump(const Duration(milliseconds: 180));
+
+        final expandingDeleteWidth = tester
+            .getSize(find.byType(NixSwipeActionButton).at(1))
+            .width;
+        final shrinkingFavoriteWidth = tester
+            .getSize(find.byType(NixSwipeActionButton).at(0))
+            .width;
+
+        expect(expandingDeleteWidth, greaterThan(initialDeleteWidth));
+        expect(shrinkingFavoriteWidth, lessThan(initialDeleteWidth));
+
+        // Pump to end of expansion (~310ms) before height collapse finishes
+        await tester.pump(const Duration(milliseconds: 140));
+        final fullTakeOverWidth = tester
+            .getSize(find.byType(NixSwipeActionButton).at(1))
+            .width;
+        expect(fullTakeOverWidth, closeTo(itemWidth, 4.0));
+
+        // Finish height collapse & trigger callback
+        await tester.pumpAndSettle();
+        expect(deleted, isTrue);
+        expect(find.text('Track 1'), findsNothing);
+        expect(find.text('Track 2'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'NixSwipeAction.custom supports any arbitrary widget and over-pull physics',
+      (tester) async {
+        bool customButtonTapped = false;
+        bool nonInteractiveChildTriggered = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 300,
+                child: NixListView(
+                  swipeMode: NixSwipeMode.actions,
+                  children: [
+                    NixListItem(
+                      title: const Text('Custom Action Item'),
+                      subtitle: const Text('Any widget supported'),
+                      primaryActions: [
+                        NixSwipeAction.custom(
+                          width: 84.0,
+                          child: NixButton.tonal(
+                            size: NixSize.small,
+                            label: const Text('Queue'),
+                            onPressed: () => customButtonTapped = true,
+                          ),
+                        ),
+                        NixSwipeAction.custom(
+                          width: 48.0,
+                          onTriggered: () =>
+                              nonInteractiveChildTriggered = true,
+                          child: const Icon(Icons.bolt_rounded),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.drag(
+          find.text('Custom Action Item'),
+          const Offset(200.0, 0.0),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Queue'), findsOneWidget);
+        expect(find.byIcon(Icons.bolt_rounded), findsOneWidget);
+
+        // Tap interactive custom NixButton
+        await tester.tap(find.text('Queue'));
+        await tester.pumpAndSettle();
+        expect(customButtonTapped, isTrue);
+
+        // Tap non-interactive custom widget -> triggers action.onTriggered
+        await tester.tap(find.byIcon(Icons.bolt_rounded));
+        await tester.pumpAndSettle();
+        expect(nonInteractiveChildTriggered, isTrue);
+      },
+    );
+
+    testWidgets(
+      'Icon-only floating buttons with tooltip and delete/pin/favorite presets work on tap',
+      (tester) async {
+        final List<String> items = ['Track A', 'Track B'];
+        bool pinned = false;
+        bool favorited = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                return Scaffold(
+                  body: SizedBox(
+                    width: 400,
+                    height: 300,
+                    child: NixListView(
+                      swipeMode: NixSwipeMode.actions,
+                      children: [
+                        for (final title in items)
+                          NixListItem(
+                            key: ValueKey(title),
+                            title: Text(title),
+                            subtitle: const Text('Artist'),
+                            primaryActions: [
+                              NixSwipeAction.pin(
+                                showLabel: false,
+                                onTriggered: () => pinned = true,
+                              ),
+                              NixSwipeAction.favorite(
+                                showLabel: false,
+                                onTriggered: () => favorited = true,
+                              ),
+                            ],
+                            secondaryActions: [
+                              NixSwipeAction.delete(
+                                showLabel: false,
+                                actionType: NixSwipeActionType.dismiss,
+                                onTriggered: () {
+                                  setState(() => items.remove(title));
+                                },
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Swipe right to show icon-only Pin & Favorite buttons
+        await tester.drag(find.text('Track A'), const Offset(150.0, 0.0));
+        await tester.pumpAndSettle();
+
+        // Labels are hidden; tooltips are attached
+        expect(find.text('Pin'), findsNothing);
+        expect(find.text('Favorite'), findsNothing);
+        expect(find.byTooltip('Pin'), findsOneWidget);
+        expect(find.byTooltip('Favorite'), findsOneWidget);
+
+        // Tap Favorite button
+        await tester.tap(find.byIcon(Icons.favorite_rounded));
+        await tester.pumpAndSettle();
+        expect(favorited, isTrue);
+        expect(pinned, isFalse);
+
+        // Swipe left to reveal Delete button and tap to dismiss
+        await tester.drag(find.text('Track A'), const Offset(-140.0, 0.0));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Delete'), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+        await tester.pumpAndSettle();
+        expect(find.text('Track A'), findsNothing);
+        expect(find.text('Track B'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Deleting an item and showing NixSnackBar from item context does not throw deactivated ancestor error',
+      (tester) async {
+        final items = ['Track 1', 'Track 2'];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                return Scaffold(
+                  body: SizedBox(
+                    width: 400,
+                    height: 300,
+                    child: NixListView.builder(
+                      itemCount: items.length,
+                      swipeMode: NixSwipeMode.actions,
+                      itemBuilder: (context, index) {
+                        final title = items[index];
+                        return Builder(
+                          key: ValueKey(title),
+                          builder: (itemContext) {
+                            return NixListItem(
+                              title: Text(title),
+                              subtitle: const Text('Artist'),
+                              secondaryActions: [
+                                NixSwipeAction.favorite(
+                                  showLabel: false,
+                                  onTriggered: () {},
+                                ),
+                                NixSwipeAction.delete(
+                                  showLabel: false,
+                                  actionType: NixSwipeActionType.dismiss,
+                                  onTriggered: () {
+                                    setState(() => items.remove(title));
+                                    NixSnackBar.show(
+                                      itemContext,
+                                      message: 'Deleted $title',
+                                    );
+                                  },
+                                ),
+                              ],
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.drag(find.text('Track 1'), const Offset(-200.0, 0.0));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Track 1'), findsNothing);
+        expect(find.text('Track 2'), findsOneWidget);
+        expect(find.text('Deleted Track 1'), findsOneWidget);
+
+        // Dismiss snackbar cleanly before teardown
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Unmounting a NixListItem mid-swipe and mid-delete expansion does not throw deactivated ancestor error',
+      (tester) async {
+        bool showList = true;
+        late StateSetter hostSetState;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                hostSetState = setState;
+                return Scaffold(
+                  body: showList
+                      ? SizedBox(
+                          width: 400,
+                          height: 300,
+                          child: NixListView(
+                            swipeMode: NixSwipeMode.actions,
+                            children: [
+                              NixListItem(
+                                key: const ValueKey('item-1'),
+                                title: const Text('Transient Item'),
+                                subtitle: const Text('Swipe & unmount'),
+                                primaryActions: [
+                                  NixSwipeAction.share(
+                                    showLabel: false,
+                                    onTriggered: () {},
+                                  ),
+                                ],
+                                secondaryActions: [
+                                  NixSwipeAction.delete(
+                                    showLabel: false,
+                                    actionType: NixSwipeActionType.dismiss,
+                                    onTriggered: () {},
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Open and tap item to start spring-back animation, then unmount mid-flight
+        await tester.drag(
+          find.text('Transient Item'),
+          const Offset(140.0, 0.0),
+        );
+        await tester.pumpAndSettle();
+
+        final rightEdge =
+            tester.getTopRight(find.byType(NixListItem).first) +
+            const Offset(-16.0, 24.0);
+        await tester.tapAt(rightEdge);
+        await tester.pump(const Duration(milliseconds: 40));
+
+        hostSetState(() => showList = false);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // 2. Mount again, open delete action, tap delete, and unmount mid-expansion
+        hostSetState(() => showList = true);
+        await tester.pumpAndSettle();
+
+        await tester.drag(
+          find.text('Transient Item'),
+          const Offset(-160.0, 0.0),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+        await tester.pump(const Duration(milliseconds: 100));
+
+        hostSetState(() => showList = false);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Swipe spring physics settle smoothly without opposite-side bounce',
+      (tester) async {
+        const curve = NixSpringCurve();
+        expect(curve.transform(0.0), equals(0.0));
+        expect(curve.transform(1.0), equals(1.0));
+        for (int i = 1; i < 40; i++) {
+          final v = curve.transform(i / 40.0);
+          expect(v, lessThanOrEqualTo(1.005));
+          expect(v, greaterThanOrEqualTo(0.0));
+        }
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 300,
+                child: NixListView(
+                  swipeMode: NixSwipeMode.actions,
+                  children: [
+                    NixListItem(
+                      title: const Text('Smooth Physics Item'),
+                      subtitle: const Text('Critically damped snap'),
+                      primaryActions: [
+                        NixSwipeAction.share(
+                          showLabel: false,
+                          onTriggered: () {},
+                        ),
+                      ],
+                      secondaryActions: [
+                        NixSwipeAction.delete(
+                          showLabel: false,
+                          onTriggered: () {},
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        double? readCardOffsetX() {
+          final matches = find.ancestor(
+            of: find.text('Smooth Physics Item'),
+            matching: find.byType(Transform),
+          );
+          for (final element in matches.evaluate()) {
+            final t = (element.widget as Transform).transform;
+            final x = t.getTranslation().x;
+            if (x.abs() > 0.001) return x;
+          }
+          return 0.0;
+        }
+
+        // Fling right -> should settle open without crossing negative or bouncing
+        await tester.fling(
+          find.text('Smooth Physics Item'),
+          const Offset(180.0, 0.0),
+          900.0,
+        );
+        for (int i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(readCardOffsetX(), greaterThanOrEqualTo(0.0));
+        }
+        await tester.pumpAndSettle();
+        final openX = readCardOffsetX()!;
+        expect(openX, greaterThan(40.0));
+
+        // Close via tap -> should settle cleanly to 0.0 without negative bounce
+        final rightEdge =
+            tester.getTopRight(find.byType(NixListItem).first) +
+            const Offset(-16.0, 24.0);
+        await tester.tapAt(rightEdge);
+        for (int i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(readCardOffsetX(), greaterThanOrEqualTo(-0.25));
+        }
+        await tester.pumpAndSettle();
+        expect(readCardOffsetX(), equals(0.0));
+      },
+    );
+  });
+
+  group('NixListView Appear & Disappear Transitions', () {
+    testWidgets(
+      'Initial appear cascades items with staggered Nix physics while preserving frame-0 bounds',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 360,
+                child: NixListView(
+                  transitionDuration: Duration(milliseconds: 280),
+                  transitionStaggerDelay: Duration(milliseconds: 45),
+                  children: [
+                    NixListItem(key: ValueKey('a'), title: Text('Alpha')),
+                    NixListItem(key: ValueKey('b'), title: Text('Beta')),
+                    NixListItem(key: ValueKey('c'), title: Text('Gamma')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 50));
+
+        double readOpacity(String text) {
+          final opFind = find.ancestor(
+            of: find.text(text),
+            matching: find.byType(Opacity),
+          );
+          if (opFind.evaluate().isEmpty) return 1.0;
+          return tester.widget<Opacity>(opFind.first).opacity;
+        }
+
+        // First item starts appearing earlier than third staggered item
+        expect(readOpacity('Alpha'), greaterThan(readOpacity('Gamma')));
+        // Full height on frame 0 avoids scroll/layout jumps
+        expect(
+          tester.getSize(find.byType(NixListItem).first).height,
+          greaterThan(40.0),
+        );
+
+        await tester.pumpAndSettle();
+        expect(readOpacity('Alpha'), equals(1.0));
+        expect(readOpacity('Beta'), equals(1.0));
+        expect(readOpacity('Gamma'), equals(1.0));
+      },
+    );
+
+    testWidgets(
+      'Dynamic keyed insert expands smoothly, remove collapses cleanly, and rapid undo causes no key collisions',
+      (tester) async {
+        final items = ['Track 1', 'Track 2', 'Track 3'];
+        late StateSetter hostSetState;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                hostSetState = setState;
+                return Scaffold(
+                  body: SizedBox(
+                    width: 400,
+                    height: 380,
+                    child: NixListView(
+                      transitionDuration: const Duration(milliseconds: 280),
+                      children: [
+                        for (final title in items)
+                          NixListItem(
+                            key: ValueKey(title),
+                            title: Text(title),
+                            subtitle: const Text('Nix Track'),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final fullRowHeight = tester
+            .getSize(find.byType(NixListItem).first)
+            .height;
+
+        // 1. Dynamically insert Track 0 at index 0 -> expands smoothly
+        hostSetState(() => items.insert(0, 'Track 0'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+
+        final insertedTransitionHeight = tester
+            .getSize(
+              find
+                  .ancestor(
+                    of: find.text('Track 0'),
+                    matching: find.byType(NixListItemTransition),
+                  )
+                  .first,
+            )
+            .height;
+        expect(insertedTransitionHeight, greaterThan(0.0));
+        expect(insertedTransitionHeight, lessThan(fullRowHeight));
+
+        await tester.pumpAndSettle();
+        expect(find.text('Track 0'), findsOneWidget);
+
+        // 2. Dynamically remove Track 2 -> stays visible & collapses cleanly
+        hostSetState(() => items.remove('Track 2'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+
+        expect(find.text('Track 2'), findsOneWidget);
+        final exitingTransitionHeight = tester
+            .getSize(
+              find
+                  .ancestor(
+                    of: find.text('Track 2'),
+                    matching: find.byType(NixListItemTransition),
+                  )
+                  .first,
+            )
+            .height;
+        expect(exitingTransitionHeight, lessThan(fullRowHeight));
+        expect(exitingTransitionHeight, greaterThan(0.0));
+
+        await tester.pumpAndSettle();
+        expect(find.text('Track 2'), findsNothing);
+
+        // 3. Remove Track 1 and immediately re-insert mid-exit (rapid Undo) -> zero Duplicate Key errors
+        hostSetState(() => items.remove('Track 1'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(find.text('Track 1'), findsOneWidget);
+
+        hostSetState(() => items.insert(1, 'Track 1'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Track 1'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Swipe-to-delete dismissal does not create a duplicate exit transition',
+      (tester) async {
+        final items = ['Track A', 'Track B'];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                return Scaffold(
+                  body: SizedBox(
+                    width: 400,
+                    height: 300,
+                    child: NixListView(
+                      swipeMode: NixSwipeMode.actions,
+                      children: [
+                        for (final title in items)
+                          NixListItem(
+                            key: ValueKey(title),
+                            title: Text(title),
+                            subtitle: const Text('Artist'),
+                            secondaryActions: [
+                              NixSwipeAction.delete(
+                                showLabel: false,
+                                actionType: NixSwipeActionType.dismiss,
+                                onTriggered: () {
+                                  setState(() => items.remove(title));
+                                },
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.drag(find.text('Track A'), const Offset(-140.0, 0.0));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+        // Settle NixListItem's built-in slide + delete expansion + collapse
+        await tester.pumpAndSettle();
+
+        // After NixListItem finishes collapsing and removes Track A, no extra ghost exit runs
+        expect(find.text('Track A'), findsNothing);
+        expect(find.text('Track B'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Empty placeholder cross-morphs cleanly and all transition styles & NixSwitchList work',
+      (tester) async {
+        var items = ['Item 1', 'Item 2'];
+        var style = NixListTransitionStyle.nix;
+        late StateSetter hostSetState;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                hostSetState = setState;
+                return Scaffold(
+                  body: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        NixListView(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          transitionStyle: style,
+                          emptyPlaceholder: const Text('Empty Playlist State'),
+                          children: [
+                            for (final item in items)
+                              NixListItem(
+                                key: ValueKey(item),
+                                title: Text(item),
+                              ),
+                          ],
+                        ),
+                        NixSwitchList(
+                          transitionStyle: NixListTransitionStyle.fadeScale,
+                          children: [
+                            NixSwitchTile(
+                              title: const Text('Spatial Audio'),
+                              value: true,
+                              onChanged: (_) {},
+                            ),
+                            NixSwitchTile(
+                              title: const Text('Lossless'),
+                              value: false,
+                              onChanged: (_) {},
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Item 1'), findsOneWidget);
+        expect(find.text('Spatial Audio'), findsOneWidget);
+
+        // Transition to emptyPlaceholder smoothly
+        hostSetState(() => items = []);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        expect(find.text('Empty Playlist State'), findsOneWidget);
+
+        await tester.pumpAndSettle();
+        expect(find.text('Item 1'), findsNothing);
+
+        // Restore with slide style -> cascades back cleanly
+        hostSetState(() {
+          style = NixListTransitionStyle.slide;
+          items = ['Item 1', 'Item 2'];
+        });
+        await tester.pumpAndSettle();
+        expect(find.text('Empty Playlist State'), findsNothing);
+        expect(find.text('Item 1'), findsOneWidget);
+        expect(find.text('Item 2'), findsOneWidget);
+
+        // Disable transitions cleanly
+        hostSetState(() {
+          style = NixListTransitionStyle.none;
+          items = ['Item 1'];
+        });
+        await tester.pump();
+        expect(find.text('Item 2'), findsNothing);
+        expect(find.text('Item 1'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Swipe action buttons expand and collapse strictly beside sliding card like Gmail style',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 300,
+                child: NixListView(
+                  swipeMode: NixSwipeMode.actions,
+                  children: [
+                    NixListItem(
+                      title: const Text('Gmail Behavior Track'),
+                      subtitle: const Text('Buttons grow beside card'),
+                      primaryActions: [
+                        NixSwipeAction.share(onTriggered: () {}),
+                        NixSwipeAction.archive(onTriggered: () {}),
+                      ],
+                      secondaryActions: [
+                        NixSwipeAction.favorite(onTriggered: () {}),
+                        NixSwipeAction.delete(onTriggered: () {}),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final itemRect = tester.getRect(find.byType(NixListItem));
+        final expectedRestingWidth = itemRect.height * (2.0 / 3.0);
+
+        // 1. Swipe right partially -> button #0 appears alone first beside sliding card, with shrunk icon
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.text('Gmail Behavior Track')),
+        );
+        await gesture.moveBy(const Offset(24.0, 0.0));
+        await tester.pump();
+        await gesture.moveBy(Offset(expectedRestingWidth * 0.55, 0.0));
+        await tester.pump();
+
+        final cardTransform = tester.widget<Transform>(
+          find
+              .ancestor(
+                of: find.text('Gmail Behavior Track'),
+                matching: find.byWidgetPredicate(
+                  (w) => w is Transform && w.transform.getTranslation().x > 0,
+                ),
+              )
+              .first,
+        );
+        final double exposedLeft =
+            itemRect.left + cardTransform.transform.getTranslation().x;
+
+        final buttons = find.byType(NixSwipeActionButton);
+        expect(buttons, findsNWidgets(1));
+        final b0Partial = tester.getRect(buttons.at(0));
+        expect(b0Partial.left, greaterThanOrEqualTo(itemRect.left - 0.1));
+        expect(b0Partial.right, lessThanOrEqualTo(exposedLeft + 0.1));
+        expect(b0Partial.width, lessThan(expectedRestingWidth));
+        expect(
+          tester.widget<NixSwipeActionButton>(buttons.at(0)).contentScale,
+          lessThan(1.0),
+        );
+        expect(
+          find.descendant(
+            of: buttons.at(0),
+            matching: find.byWidgetPredicate(
+              (w) => w is Transform && w.transform.storage[0] < 1.0,
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        // 2. Drag further right -> button #0 reaches complete resting width BEFORE button #1 starts appearing
+        await gesture.moveBy(Offset(expectedRestingWidth * 0.85, 0.0));
+        await tester.pump();
+        expect(buttons, findsNWidgets(2));
+        final b0ExpandedWidth = tester.getSize(buttons.at(0)).width;
+        final b1ExpandedWidth = tester.getSize(buttons.at(1)).width;
+        expect(b0ExpandedWidth, closeTo(expectedRestingWidth, 0.5));
+        expect(b1ExpandedWidth, greaterThan(0.5));
+        expect(b1ExpandedWidth, lessThan(expectedRestingWidth));
+
+        // 3. Drag back toward center -> reverse sequential collapse: button #1 disappears first beside card
+        await gesture.moveBy(Offset(-expectedRestingWidth * 0.85, 0.0));
+        await tester.pump();
+        expect(buttons, findsNWidgets(1));
+        final b0Shrunk = tester.getRect(buttons.at(0));
+        expect(b0Shrunk.width, lessThan(b0ExpandedWidth));
+
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        // 4. Swipe left -> outer edge secondary button appears complete first, then inner secondary button
+        final leftGesture = await tester.startGesture(
+          tester.getCenter(find.text('Gmail Behavior Track')),
+        );
+        await leftGesture.moveBy(const Offset(-24.0, 0.0));
+        await tester.pump();
+        await leftGesture.moveBy(Offset(-expectedRestingWidth * 0.55, 0.0));
+        await tester.pump();
+
+        expect(buttons, findsNWidgets(1));
+        final leftTransform = tester.widget<Transform>(
+          find
+              .ancestor(
+                of: find.text('Gmail Behavior Track'),
+                matching: find.byWidgetPredicate(
+                  (w) => w is Transform && w.transform.getTranslation().x < 0,
+                ),
+              )
+              .first,
+        );
+        final double exposedRightPartial =
+            itemRect.right + leftTransform.transform.getTranslation().x;
+        final secEdgeOnly = tester.getRect(buttons.at(0));
+        expect(
+          secEdgeOnly.left,
+          greaterThanOrEqualTo(exposedRightPartial - 0.1),
+        );
+        expect(secEdgeOnly.right, lessThanOrEqualTo(itemRect.right + 0.1));
+
+        await leftGesture.moveBy(Offset(-expectedRestingWidth * 0.85, 0.0));
+        await tester.pump();
+        expect(buttons, findsNWidgets(2));
+        final secInner = tester.getRect(buttons.at(0));
+        final secOuter = tester.getRect(buttons.at(1));
+        expect(secOuter.width, closeTo(expectedRestingWidth, 0.5));
+        expect(secInner.width, lessThan(expectedRestingWidth));
+        expect(secOuter.right, lessThanOrEqualTo(itemRect.right + 0.1));
+
+        await leftGesture.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'NixListPhysics and NixListItemTransition default to Expressive spring appear motion',
+      (tester) async {
+        expect(NixListPhysics.appearMotion, equals(NixMotion.expressive));
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: NixListItemTransition(
+                style: NixListTransitionStyle.fadeScale,
+                child: SizedBox(
+                  height: 48,
+                  child: Text('Expressive List Row'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        double maxScaleSeen = 0.0;
+        for (int i = 0; i < 18; i++) {
+          await tester.pump(const Duration(milliseconds: 14));
+          final transforms = tester.widgetList<Transform>(
+            find.ancestor(
+              of: find.text('Expressive List Row'),
+              matching: find.byType(Transform),
+            ),
+          );
+          for (final t in transforms) {
+            final scaleX = t.transform.storage[0];
+            if (scaleX > maxScaleSeen) {
+              maxScaleSeen = scaleX;
+            }
+          }
+        }
+
+        expect(maxScaleSeen, greaterThan(1.0));
+        await tester.pumpAndSettle();
+        expect(find.text('Expressive List Row'), findsOneWidget);
       },
     );
   });

@@ -63,6 +63,7 @@ class NixCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nixTheme = NixThemeData.of(context);
+    final nixOverride = NixThemeData.maybeOverrideOf(context, theme);
     final colors = theme.colorScheme;
 
     Color bg;
@@ -71,19 +72,20 @@ class NixCard extends StatelessWidget {
 
     switch (variant) {
       case NixCardVariant.elevated:
-        bg = color ?? (nixTheme.surface ?? colors.surface);
-        border = null;
+        bg = color ?? (nixOverride?.surface ?? colors.surface);
+        border = borderColor;
         resolvedElevation = elevation ?? 2.0;
         break;
       case NixCardVariant.filled:
-        bg = color ??
-            (nixTheme.surfaceContainer ?? colors.surfaceContainerLow);
-        border = null;
+        bg =
+            color ??
+            (nixOverride?.surfaceContainer ?? colors.surfaceContainerLow);
+        border = borderColor;
         resolvedElevation = elevation ?? 0.0;
         break;
       case NixCardVariant.outlined:
-        bg = color ?? (nixTheme.surface ?? colors.surface);
-        border = borderColor ?? (nixTheme.outlineVariant ?? colors.outlineVariant);
+        bg = color ?? (nixOverride?.surface ?? colors.surface);
+        border = borderColor ?? (nixOverride?.outlineVariant ?? colors.outlineVariant);
         resolvedElevation = elevation ?? 0.0;
         break;
     }
@@ -112,19 +114,26 @@ class NixCard extends StatelessWidget {
         onLongPress: onLongPress,
         shape: effectiveShape,
         borderRadius: isPill ? null : effectiveRadius.resolve(Directionality.of(context)),
+        clip: false,
         child: content,
       );
     }
 
+    final Widget surface = Material(
+      color: bg,
+      elevation: resolvedElevation,
+      shape: effectiveShape,
+      clipBehavior: Clip.antiAlias,
+      child: content,
+    );
+
+    if (margin == EdgeInsets.zero) {
+      return surface;
+    }
+
     return Padding(
       padding: margin,
-      child: Material(
-        color: bg,
-        elevation: resolvedElevation,
-        shape: effectiveShape,
-        clipBehavior: Clip.antiAlias,
-        child: content,
-      ),
+      child: surface,
     );
   }
 }

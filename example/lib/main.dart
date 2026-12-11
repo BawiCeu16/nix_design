@@ -17,35 +17,50 @@ class _ExampleAppState extends State<ExampleApp> {
   Color _seedColor = const Color(0xFF10B981); // Emerald Green default
   bool _useExpressiveScheme = true;
 
+  late ThemeData _lightTheme = _buildTheme(Brightness.light);
+  late ThemeData _darkTheme = _buildTheme(Brightness.dark);
+
+  ThemeData _buildTheme(Brightness brightness) {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: _seedColor,
+      brightness: brightness,
+      dynamicSchemeVariant: _useExpressiveScheme
+          ? DynamicSchemeVariant.expressive
+          : DynamicSchemeVariant.tonalSpot,
+    );
+    return ThemeData(
+      colorScheme: scheme,
+      brightness: brightness,
+      useMaterial3: true,
+      splashFactory: NoSplash.splashFactory,
+    );
+  }
+
+  void _rebuildThemes() {
+    _lightTheme = _buildTheme(Brightness.light);
+    _darkTheme = _buildTheme(Brightness.dark);
+  }
+
   void _updateThemeMode(ThemeMode mode) {
     setState(() => _themeMode = mode);
   }
 
   void _updateSeedColor(Color color) {
-    setState(() => _seedColor = color);
+    setState(() {
+      _seedColor = color;
+      _rebuildThemes();
+    });
   }
 
   void _updateExpressiveScheme(bool value) {
-    setState(() => _useExpressiveScheme = value);
+    setState(() {
+      _useExpressiveScheme = value;
+      _rebuildThemes();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final lightColorScheme = ColorScheme.fromSeed(
-      seedColor: _seedColor,
-      brightness: Brightness.light,
-      dynamicSchemeVariant: _useExpressiveScheme
-          ? DynamicSchemeVariant.expressive
-          : DynamicSchemeVariant.tonalSpot,
-    );
-    final darkColorScheme = ColorScheme.fromSeed(
-      seedColor: _seedColor,
-      brightness: Brightness.dark,
-      dynamicSchemeVariant: _useExpressiveScheme
-          ? DynamicSchemeVariant.expressive
-          : DynamicSchemeVariant.tonalSpot,
-    );
-
     return AppThemeScope(
       themeMode: _themeMode,
       seedColor: _seedColor,
@@ -57,18 +72,8 @@ class _ExampleAppState extends State<ExampleApp> {
         title: 'Nix Design System',
         debugShowCheckedModeBanner: false,
         themeMode: _themeMode,
-        theme: ThemeData(
-          colorScheme: lightColorScheme,
-          brightness: Brightness.light,
-          useMaterial3: true,
-          splashFactory: NoSplash.splashFactory,
-        ),
-        darkTheme: ThemeData(
-          colorScheme: darkColorScheme,
-          brightness: Brightness.dark,
-          useMaterial3: true,
-          splashFactory: NoSplash.splashFactory,
-        ),
+        theme: _lightTheme,
+        darkTheme: _darkTheme,
         home: const ExampleHomePage(),
       ),
     );
@@ -118,6 +123,46 @@ const List<({String name, Color color})> kAppThemeColors = [
   (name: 'Teal', color: Color(0xFF0D9488)),
 ];
 
+List<NixBottomBarItem> _buildDemoNavBarItems(int count, String contentType) {
+  final allItems = <NixBottomBarItem>[
+    NixBottomBarItem(
+      icon: contentType != 'text_only' ? const Icon(Icons.home_outlined) : null,
+      activeIcon: contentType != 'text_only'
+          ? const Icon(Icons.home_rounded)
+          : null,
+      label: contentType != 'icon_only' ? 'Home' : null,
+    ),
+    NixBottomBarItem(
+      icon: contentType != 'text_only'
+          ? const Icon(Icons.widgets_outlined)
+          : null,
+      activeIcon: contentType != 'text_only'
+          ? const Icon(Icons.widgets_rounded)
+          : null,
+      label: contentType != 'icon_only' ? 'Widgets' : null,
+    ),
+    NixBottomBarItem(
+      icon: contentType != 'text_only'
+          ? const Icon(Icons.view_agenda_outlined)
+          : null,
+      activeIcon: contentType != 'text_only'
+          ? const Icon(Icons.view_agenda_rounded)
+          : null,
+      label: contentType != 'icon_only' ? 'Lists' : null,
+    ),
+    NixBottomBarItem(
+      icon: contentType != 'text_only'
+          ? const Icon(Icons.layers_outlined)
+          : null,
+      activeIcon: contentType != 'text_only'
+          ? const Icon(Icons.layers_rounded)
+          : null,
+      label: contentType != 'icon_only' ? 'Feedback' : null,
+    ),
+  ];
+  return allItems.take(count).toList(growable: false);
+}
+
 class ExampleHomePage extends StatefulWidget {
   const ExampleHomePage({super.key});
 
@@ -141,46 +186,22 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
   String _navBarContentType =
       'icon_text'; // 'icon_text', 'icon_only', 'text_only'
 
+  int? _cachedNavCount;
+  String? _cachedNavContentType;
+  List<NixBottomBarItem>? _cachedNavBarItems;
+
   List<NixBottomBarItem> get _navBarItems {
-    final allItems = [
-      NixBottomBarItem(
-        icon: _navBarContentType != 'text_only'
-            ? const Icon(Icons.home_outlined)
-            : null,
-        activeIcon: _navBarContentType != 'text_only'
-            ? const Icon(Icons.home_rounded)
-            : null,
-        label: _navBarContentType != 'icon_only' ? 'Home' : null,
-      ),
-      NixBottomBarItem(
-        icon: _navBarContentType != 'text_only'
-            ? const Icon(Icons.widgets_outlined)
-            : null,
-        activeIcon: _navBarContentType != 'text_only'
-            ? const Icon(Icons.widgets_rounded)
-            : null,
-        label: _navBarContentType != 'icon_only' ? 'Widgets' : null,
-      ),
-      NixBottomBarItem(
-        icon: _navBarContentType != 'text_only'
-            ? const Icon(Icons.view_agenda_outlined)
-            : null,
-        activeIcon: _navBarContentType != 'text_only'
-            ? const Icon(Icons.view_agenda_rounded)
-            : null,
-        label: _navBarContentType != 'icon_only' ? 'Lists' : null,
-      ),
-      NixBottomBarItem(
-        icon: _navBarContentType != 'text_only'
-            ? const Icon(Icons.layers_outlined)
-            : null,
-        activeIcon: _navBarContentType != 'text_only'
-            ? const Icon(Icons.layers_rounded)
-            : null,
-        label: _navBarContentType != 'icon_only' ? 'Feedback' : null,
-      ),
-    ];
-    return allItems.take(_navBarItemCount).toList();
+    if (_cachedNavBarItems != null &&
+        _cachedNavCount == _navBarItemCount &&
+        _cachedNavContentType == _navBarContentType) {
+      return _cachedNavBarItems!;
+    }
+    _cachedNavCount = _navBarItemCount;
+    _cachedNavContentType = _navBarContentType;
+    return _cachedNavBarItems = _buildDemoNavBarItems(
+      _navBarItemCount,
+      _navBarContentType,
+    );
   }
 
   // NixSwitchTile state
@@ -197,7 +218,9 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
   bool _vpnExpandedTile = false;
 
   // NixWaveSlider state
-  double _musicPlaybackSeconds = 84.0;
+  final ValueNotifier<double> _musicPlaybackNotifier = ValueNotifier<double>(
+    84.0,
+  );
   final double _musicTotalSeconds = 225.0;
   bool _isMusicPlaying = false;
 
@@ -209,6 +232,15 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
   NixSwipeMode _swipeMode = NixSwipeMode.actions;
   NixSwipeDirection _swipeDirection = NixSwipeDirection.both;
   NixReorderTrigger _reorderTrigger = NixReorderTrigger.both;
+  NixSwipeButtonShape _actionButtonShape = NixSwipeButtonShape.pill;
+  NixButtonVariant _actionButtonVariant = NixButtonVariant.filled;
+  NixSwipeLabelPosition _actionLabelPosition = NixSwipeLabelPosition.hidden;
+  bool _useCustomSwipeWidgets = false;
+  double _actionWidthRatio = 2.0 / 3.0;
+  double? _swipePullLimit;
+  double _swipeOverPullLimit = 84.0;
+  NixListTransitionStyle _listTransitionStyle = NixListTransitionStyle.nix;
+  int _addedTrackSeq = 1;
 
   @override
   void initState() {
@@ -248,8 +280,26 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
 
   @override
   void dispose() {
+    _musicPlaybackNotifier.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _dismissTrack(Map<String, String> track) {
+    setState(() {
+      final idx = _playlistTracks.indexOf(track);
+      if (idx == -1) return;
+      _playlistTracks.removeAt(idx);
+      if (_playingTrackIndex == idx) {
+        _playingTrackIndex = null;
+      } else if (_playingTrackIndex != null && _playingTrackIndex! > idx) {
+        _playingTrackIndex = _playingTrackIndex! - 1;
+      }
+      _selectedTrackIndices = {
+        for (final selected in _selectedTrackIndices)
+          if (selected < idx) selected else if (selected > idx) selected - 1,
+      };
+    });
   }
 
   void _openSearchSheet() {
@@ -913,11 +963,16 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
                 ],
               ),
               const SizedBox(height: 14),
-              NixWaveSlider.music(
-                value: _musicPlaybackSeconds,
-                max: _musicTotalSeconds,
-                isPlaying: _isMusicPlaying,
-                onChanged: (val) => setState(() => _musicPlaybackSeconds = val),
+              ValueListenableBuilder<double>(
+                valueListenable: _musicPlaybackNotifier,
+                builder: (context, playbackSeconds, _) {
+                  return NixWaveSlider.music(
+                    value: playbackSeconds,
+                    max: _musicTotalSeconds,
+                    isPlaying: _isMusicPlaying,
+                    onChanged: (val) => _musicPlaybackNotifier.value = val,
+                  );
+                },
               ),
             ],
           ),
@@ -1013,27 +1068,26 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
           isUpdating: _isUpdatingApp,
           progress: _updateProgress,
           onUpdate: () async {
+            if (_isUpdatingApp) return;
             setState(() {
               _isUpdatingApp = true;
               _updateProgress = 0.0;
             });
             for (int i = 1; i <= 10; i++) {
-              await Future.delayed(const Duration(milliseconds: 150));
-              if (mounted) {
-                setState(() => _updateProgress = i / 10);
-              }
+              await Future<void>.delayed(const Duration(milliseconds: 150));
+              if (!mounted) return;
+              setState(() => _updateProgress = i / 10);
             }
-            if (mounted) {
-              setState(() {
-                _isUpdatingApp = false;
-                _updateProgress = null;
-              });
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('App updated to v2.5.0 successfully!'),
-                ),
-              );
-            }
+            if (!mounted) return;
+            setState(() {
+              _isUpdatingApp = false;
+              _updateProgress = null;
+            });
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('App updated to v2.5.0 successfully!'),
+              ),
+            );
           },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1220,16 +1274,55 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'NixListView & Physics',
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'NixListView & Physics',
+                    style: Theme.of(context).textTheme.headlineSmall
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
+            NixIconButton.tonal(
+              icon: const Icon(Icons.add_rounded),
+              tooltip: 'Add Track',
+              onPressed: () {
+                final seq = _addedTrackSeq++;
+                setState(() {
+                  _playlistTracks.insert(0, {
+                    'title': 'Nix Echo #$seq',
+                    'artist': 'Pill Waves',
+                    'duration': '3:1${seq % 10}',
+                  });
+                  _selectedTrackIndices.clear();
+                  if (_playingTrackIndex != null) {
+                    _playingTrackIndex = _playingTrackIndex! + 1;
+                  }
+                });
+              },
+            ),
+            const SizedBox(width: 6),
+            NixIconButton.tonal(
+              icon: const Icon(Icons.remove_rounded),
+              tooltip: 'Remove Last Track',
+              onPressed: _playlistTracks.isEmpty
+                  ? null
+                  : () {
+                      setState(() {
+                        final removedIdx = _playlistTracks.length - 1;
+                        _playlistTracks.removeAt(removedIdx);
+                        _selectedTrackIndices.remove(removedIdx);
+                        if (_playingTrackIndex == removedIdx) {
+                          _playingTrackIndex = null;
+                        }
+                      });
+                    },
+            ),
+            const SizedBox(width: 6),
             NixIconButton.tonal(
               icon: const Icon(Icons.refresh_rounded),
               tooltip: 'Reset Playlist',
@@ -1259,7 +1352,9 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
-              Row(
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
                 children: [
                   NixFilterChip(
                     label: const Text('Action Buttons'),
@@ -1406,6 +1501,10 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
           canReorderOnLongPress: true,
           swipeMode: _swipeMode,
           swipeDirection: _swipeDirection,
+          actionButtonWidthRatio: _actionWidthRatio,
+          swipePullLimit: _swipePullLimit,
+          swipeOverPullLimit: _swipeOverPullLimit,
+          transitionStyle: _listTransitionStyle,
           selectionMode: _isSelectionMode
               ? NixSelectionMode.multi
               : NixSelectionMode.none,
@@ -1485,6 +1584,8 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
             final isPlayingThis = _playingTrackIndex == index;
 
             if (_swipeMode == NixSwipeMode.actions) {
+              final showActionLabel =
+                  _actionLabelPosition != NixSwipeLabelPosition.hidden;
               return NixListItem(
                 key: ValueKey(track['title']!),
                 isPlaying: isPlayingThis,
@@ -1500,42 +1601,153 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
                 subtitle: Text('${track['artist']} • ${track['duration']}'),
                 reorderHandle: const NixReorderHandle(),
                 swipeMode: NixSwipeMode.actions,
-                primaryActions: [
-                  NixSwipeAction.share(
-                    onTriggered: () {
-                      NixSnackBar.show(
-                        context,
-                        message: 'Shared "${track['title']}"',
-                      );
-                    },
-                  ),
-                  NixSwipeAction.archive(
-                    onTriggered: () {
-                      NixSnackBar.show(
-                        context,
-                        message: 'Archived "${track['title']}"',
-                      );
-                    },
-                  ),
-                ],
-                secondaryActions: [
-                  NixSwipeAction.collaborator(
-                    onTriggered: () {
-                      NixSnackBar.show(
-                        context,
-                        message: 'Added collaborator to "${track['title']}"',
-                      );
-                    },
-                  ),
-                  NixSwipeAction.edit(
-                    onTriggered: () {
-                      NixSnackBar.show(
-                        context,
-                        message: 'Editing "${track['title']}"',
-                      );
-                    },
-                  ),
-                ],
+                primaryActions: _useCustomSwipeWidgets
+                    ? [
+                        NixSwipeAction.custom(
+                          width: 48.0,
+                          onTriggered: () {
+                            NixSnackBar.show(
+                              context,
+                              message: 'Custom IconButton: "${track['title']}"',
+                            );
+                          },
+                          child: NixIconButton.filled(
+                            icon: const Icon(Icons.bolt_rounded),
+                            tooltip: 'Quick Play',
+                            onPressed: () {
+                              NixSnackBar.show(
+                                context,
+                                message: 'Quick Play "${track['title']}"',
+                              );
+                            },
+                          ),
+                        ),
+                        NixSwipeAction.custom(
+                          width: 82.0,
+                          onTriggered: () {
+                            NixSnackBar.show(
+                              context,
+                              message: 'Queue "${track['title']}"',
+                            );
+                          },
+                          child: NixButton.tonal(
+                            size: NixSize.small,
+                            label: const Text('Queue'),
+                            onPressed: () {
+                              NixSnackBar.show(
+                                context,
+                                message: 'Queued "${track['title']}"',
+                              );
+                            },
+                          ),
+                        ),
+                      ]
+                    : [
+                        NixSwipeAction.share(
+                          buttonShape: _actionButtonShape,
+                          buttonVariant: _actionButtonVariant,
+                          labelPosition: _actionLabelPosition,
+                          showLabel: showActionLabel,
+                          onTriggered: () {
+                            NixSnackBar.show(
+                              context,
+                              message: 'Shared "${track['title']}"',
+                            );
+                          },
+                        ),
+                        NixSwipeAction.archive(
+                          buttonShape: _actionButtonShape,
+                          buttonVariant: _actionButtonVariant,
+                          labelPosition: _actionLabelPosition,
+                          showLabel: showActionLabel,
+                          onTriggered: () {
+                            NixSnackBar.show(
+                              context,
+                              message: 'Archived "${track['title']}"',
+                            );
+                          },
+                        ),
+                      ],
+                secondaryActions: _useCustomSwipeWidgets
+                    ? [
+                        NixSwipeAction.custom(
+                          width: 48.0,
+                          child: NixIconButton.tonal(
+                            icon: const Icon(Icons.playlist_add_rounded),
+                            tooltip: 'Add',
+                            onPressed: () {
+                              NixSnackBar.show(
+                                context,
+                                message: 'Added "${track['title']}"',
+                              );
+                            },
+                          ),
+                        ),
+                        NixSwipeAction.custom(
+                          width: 48.0,
+                          backgroundColor: const Color(0xFFC62828),
+                          actionType: NixSwipeActionType.dismiss,
+                          child: Container(
+                            width: 44.0,
+                            height: 44.0,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Theme.of(context).colorScheme.error,
+                                width: 1.4,
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.close_rounded,
+                              color: Theme.of(context).colorScheme.error,
+                              size: 20.0,
+                            ),
+                          ),
+                          onTriggered: () {
+                            _dismissTrack(track);
+                          },
+                        ),
+                      ]
+                    : [
+                        NixSwipeAction.favorite(
+                          buttonShape: _actionButtonShape,
+                          buttonVariant: _actionButtonVariant,
+                          labelPosition: _actionLabelPosition,
+                          showLabel: showActionLabel,
+                          onTriggered: () {
+                            NixSnackBar.show(
+                              context,
+                              message: 'Favorited "${track['title']}"',
+                            );
+                          },
+                        ),
+                        NixSwipeAction.edit(
+                          buttonShape: _actionButtonShape,
+                          buttonVariant: _actionButtonVariant,
+                          labelPosition: _actionLabelPosition,
+                          showLabel: showActionLabel,
+                          onTriggered: () {
+                            NixSnackBar.show(
+                              context,
+                              message: 'Editing "${track['title']}"',
+                            );
+                          },
+                        ),
+                        NixSwipeAction.delete(
+                          buttonShape: _actionButtonShape,
+                          buttonVariant: _actionButtonVariant,
+                          labelPosition: _actionLabelPosition,
+                          showLabel: showActionLabel,
+                          actionType: NixSwipeActionType.dismiss,
+                          onTriggered: () {
+                            _dismissTrack(track);
+                            NixSnackBar.show(
+                              context,
+                              message: 'Deleted "${track['title']}"',
+                            );
+                          },
+                        ),
+                      ],
                 onTap: () {
                   if (!_isSelectionMode) {
                     setState(() {
@@ -1562,30 +1774,14 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
               subtitle: Text('${track['artist']} • ${track['duration']}'),
               reorderHandle: const NixReorderHandle(),
               onSwipeRight: () {
-                setState(() {
-                  _playlistTracks.removeAt(index);
-                  if (_playingTrackIndex == index) {
-                    _playingTrackIndex = null;
-                  } else if (_playingTrackIndex != null &&
-                      _playingTrackIndex! > index) {
-                    _playingTrackIndex = _playingTrackIndex! - 1;
-                  }
-                });
+                _dismissTrack(track);
                 NixSnackBar.show(
                   context,
                   message: 'Archived "${track['title']}"',
                 );
               },
               onSwipeLeft: () {
-                setState(() {
-                  _playlistTracks.removeAt(index);
-                  if (_playingTrackIndex == index) {
-                    _playingTrackIndex = null;
-                  } else if (_playingTrackIndex != null &&
-                      _playingTrackIndex! > index) {
-                    _playingTrackIndex = _playingTrackIndex! - 1;
-                  }
-                });
+                _dismissTrack(track);
                 NixSnackBar.show(
                   context,
                   message: 'Deleted "${track['title']}"',
@@ -1601,6 +1797,213 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
             );
           }),
         ),
+        if (_swipeMode == NixSwipeMode.actions) ...[
+          const SizedBox(height: 12),
+          NixCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Action Button Shape & Content:',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    ...[
+                      NixSwipeButtonShape.pill,
+                      NixSwipeButtonShape.squircle,
+                    ].map((shape) {
+                      final label = switch (shape) {
+                        NixSwipeButtonShape.pill ||
+                        NixSwipeButtonShape.circle => 'Pill (2:3)',
+                        NixSwipeButtonShape.squircle => 'Squircle (2:3)',
+                      };
+                      return NixFilterChip(
+                        label: Text(label),
+                        selected:
+                            !_useCustomSwipeWidgets &&
+                            _actionButtonShape == shape,
+                        onSelected: (val) {
+                          if (val) {
+                            setState(() {
+                              _useCustomSwipeWidgets = false;
+                              _actionButtonShape = shape;
+                            });
+                          }
+                        },
+                      );
+                    }),
+                    NixFilterChip(
+                      label: const Text('Custom Widgets'),
+                      selected: _useCustomSwipeWidgets,
+                      onSelected: (val) {
+                        setState(() => _useCustomSwipeWidgets = val);
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Button Width Ratio & Swipe Pull Limit:',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final entry in const [
+                      (ratio: 2.0 / 3.0, label: '2:3 Width'),
+                      (ratio: 1.0, label: '1:1 Width'),
+                      (ratio: 2.0, label: '2:1 Width'),
+                    ])
+                      NixFilterChip(
+                        label: Text(entry.label),
+                        selected: _actionWidthRatio == entry.ratio,
+                        onSelected: (val) {
+                          if (val) {
+                            setState(() => _actionWidthRatio = entry.ratio);
+                          }
+                        },
+                      ),
+                    for (final entry in const [
+                      (limit: null, label: 'Auto Limit'),
+                      (limit: 200.0, label: '200px Limit'),
+                      (limit: 280.0, label: '280px Limit'),
+                    ])
+                      NixFilterChip(
+                        label: Text(entry.label),
+                        selected: _swipePullLimit == entry.limit,
+                        onSelected: (val) {
+                          if (val) {
+                            setState(() => _swipePullLimit = entry.limit);
+                          }
+                        },
+                      ),
+                    for (final entry in const [
+                      (over: 0.0, label: 'No Over-Pull'),
+                      (over: 84.0, label: 'Elastic 84px'),
+                      (over: 140.0, label: 'Deep 140px'),
+                    ])
+                      NixFilterChip(
+                        label: Text(entry.label),
+                        selected: _swipeOverPullLimit == entry.over,
+                        onSelected: (val) {
+                          if (val) {
+                            setState(() => _swipeOverPullLimit = entry.over);
+                          }
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Built-in Variant & Labels:',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    ...NixButtonVariant.values.map((variant) {
+                      final label = switch (variant) {
+                        NixButtonVariant.filled => 'Filled',
+                        NixButtonVariant.tonal => 'Tonal',
+                        NixButtonVariant.outlined => 'Outlined',
+                        NixButtonVariant.text => 'Text',
+                        NixButtonVariant.ghost => 'Ghost',
+                      };
+                      return NixFilterChip(
+                        label: Text(label),
+                        selected: _actionButtonVariant == variant,
+                        onSelected: (val) {
+                          if (val) {
+                            setState(() => _actionButtonVariant = variant);
+                          }
+                        },
+                      );
+                    }),
+                    ...[
+                      NixSwipeLabelPosition.hidden,
+                      NixSwipeLabelPosition.inside,
+                    ].map((pos) {
+                      final label = switch (pos) {
+                        NixSwipeLabelPosition.hidden => 'Icon Only',
+                        NixSwipeLabelPosition.inside ||
+                        NixSwipeLabelPosition.below => 'With Label',
+                      };
+                      return NixFilterChip(
+                        label: Text(label),
+                        selected: _actionLabelPosition == pos,
+                        onSelected: (val) {
+                          if (val) {
+                            setState(() => _actionLabelPosition = pos);
+                          }
+                        },
+                      );
+                    }),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'List Appear / Disappear Style:',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final entry in const [
+                      (style: NixListTransitionStyle.nix, label: 'Nix Spring'),
+                      (
+                        style: NixListTransitionStyle.fadeScale,
+                        label: 'Fade + Scale',
+                      ),
+                      (
+                        style: NixListTransitionStyle.slide,
+                        label: 'Slide Glide',
+                      ),
+                      (
+                        style: NixListTransitionStyle.none,
+                        label: 'No Transition',
+                      ),
+                    ])
+                      NixFilterChip(
+                        label: Text(entry.label),
+                        selected: _listTransitionStyle == entry.style,
+                        onSelected: (val) {
+                          if (val) {
+                            setState(() => _listTransitionStyle = entry.style);
+                          }
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -2104,6 +2507,14 @@ class _NixSearchSheetState extends State<_NixSearchSheet> {
       desc: 'Dynamic corner morphing, swipe actions & selection',
     ),
     (
+      name: 'NixSwipeActionButton',
+      category: 'Lists',
+      tabIndex: 2,
+      icon: Icons.swipe_right_rounded,
+      desc:
+          'Floating circle, squircle & pill swipe buttons with press morphing',
+    ),
+    (
       name: 'Dynamic Corner Morphs',
       category: 'Lists',
       tabIndex: 2,
@@ -2165,7 +2576,7 @@ class _NixSearchSheetState extends State<_NixSearchSheet> {
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.72,
+          height: MediaQuery.sizeOf(context).height * 0.72,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 24.0),
             child: Column(
@@ -2447,7 +2858,7 @@ class _NixVersionHistorySheetState extends State<_NixVersionHistorySheet> {
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.85,
+          height: MediaQuery.sizeOf(context).height * 0.85,
           child: Column(
             children: [
               // Drag handle pill
@@ -2801,6 +3212,53 @@ class _NixButtonsPageState extends State<NixButtonsPage> {
               ],
             ),
           ),
+          const SizedBox(height: 16),
+          NixCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'NixSwipeActionButton (Full Height, Width = 2/3 Height)',
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 12.0,
+                  runSpacing: 12.0,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    NixSwipeActionButton.filled(
+                      icon: const Icon(Icons.share_rounded),
+                      tooltip: 'Filled',
+                      onPressed: () {},
+                    ),
+                    NixSwipeActionButton.tonal(
+                      icon: const Icon(Icons.archive_rounded),
+                      tooltip: 'Tonal',
+                      shape: NixSwipeButtonShape.squircle,
+                      onPressed: () {},
+                    ),
+                    NixSwipeActionButton.outlined(
+                      icon: const Icon(Icons.push_pin_rounded),
+                      tooltip: 'Outlined',
+                      onPressed: () {},
+                    ),
+                    NixSwipeActionButton.text(
+                      icon: const Icon(Icons.edit_rounded),
+                      tooltip: 'Text',
+                      onPressed: () {},
+                    ),
+                    NixSwipeActionButton.ghost(
+                      icon: const Icon(Icons.more_horiz_rounded),
+                      tooltip: 'Ghost',
+                      onPressed: () {},
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -2816,8 +3274,14 @@ class NixWaveSliderPage extends StatefulWidget {
 }
 
 class _NixWaveSliderPageState extends State<NixWaveSliderPage> {
-  double _seconds = 84.0;
+  final ValueNotifier<double> _secondsNotifier = ValueNotifier<double>(84.0);
   bool _playing = false;
+
+  @override
+  void dispose() {
+    _secondsNotifier.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2882,11 +3346,16 @@ class _NixWaveSliderPageState extends State<NixWaveSliderPage> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                NixWaveSlider.music(
-                  value: _seconds,
-                  max: 225.0,
-                  isPlaying: _playing,
-                  onChanged: (val) => setState(() => _seconds = val),
+                ValueListenableBuilder<double>(
+                  valueListenable: _secondsNotifier,
+                  builder: (context, seconds, _) {
+                    return NixWaveSlider.music(
+                      value: seconds,
+                      max: 225.0,
+                      isPlaying: _playing,
+                      onChanged: (val) => _secondsNotifier.value = val,
+                    );
+                  },
                 ),
               ],
             ),
@@ -3138,24 +3607,25 @@ class _NixExpandablePageState extends State<NixExpandablePage> {
             isUpdating: _isUpdating,
             progress: _progress,
             onUpdate: () async {
+              if (_isUpdating) return;
               final messenger = ScaffoldMessenger.of(context);
               setState(() {
                 _isUpdating = true;
                 _progress = 0.0;
               });
               for (int i = 1; i <= 10; i++) {
-                await Future.delayed(const Duration(milliseconds: 150));
-                if (mounted) setState(() => _progress = i / 10);
+                await Future<void>.delayed(const Duration(milliseconds: 150));
+                if (!mounted) return;
+                setState(() => _progress = i / 10);
               }
-              if (mounted) {
-                setState(() {
-                  _isUpdating = false;
-                  _progress = null;
-                });
-                messenger.showSnackBar(
-                  const SnackBar(content: Text('App updated to v2.5.0!')),
-                );
-              }
+              if (!mounted) return;
+              setState(() {
+                _isUpdating = false;
+                _progress = null;
+              });
+              messenger.showSnackBar(
+                const SnackBar(content: Text('App updated to v2.5.0!')),
+              );
             },
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3215,48 +3685,23 @@ class _NixBottomBarPageState extends State<NixBottomBarPage> {
   double? _customDim;
   bool _transparentBg = false;
 
+  int? _cachedItemCount;
+  String? _cachedContentType;
+  List<NixBottomBarItem>? _cachedItems;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    final items = [
-      NixBottomBarItem(
-        icon: _contentType != 'text_only'
-            ? const Icon(Icons.home_outlined)
-            : null,
-        activeIcon: _contentType != 'text_only'
-            ? const Icon(Icons.home_rounded)
-            : null,
-        label: _contentType != 'icon_only' ? 'Home' : null,
-      ),
-      NixBottomBarItem(
-        icon: _contentType != 'text_only'
-            ? const Icon(Icons.widgets_outlined)
-            : null,
-        activeIcon: _contentType != 'text_only'
-            ? const Icon(Icons.widgets_rounded)
-            : null,
-        label: _contentType != 'icon_only' ? 'Widgets' : null,
-      ),
-      NixBottomBarItem(
-        icon: _contentType != 'text_only'
-            ? const Icon(Icons.view_agenda_outlined)
-            : null,
-        activeIcon: _contentType != 'text_only'
-            ? const Icon(Icons.view_agenda_rounded)
-            : null,
-        label: _contentType != 'icon_only' ? 'Lists' : null,
-      ),
-      NixBottomBarItem(
-        icon: _contentType != 'text_only'
-            ? const Icon(Icons.layers_outlined)
-            : null,
-        activeIcon: _contentType != 'text_only'
-            ? const Icon(Icons.layers_rounded)
-            : null,
-        label: _contentType != 'icon_only' ? 'Feedback' : null,
-      ),
-    ].take(_itemCount).toList();
+    final items =
+        (_cachedItems != null &&
+            _cachedItemCount == _itemCount &&
+            _cachedContentType == _contentType)
+        ? _cachedItems!
+        : (_cachedItems = _buildDemoNavBarItems(
+            _cachedItemCount = _itemCount,
+            _cachedContentType = _contentType,
+          ));
 
     return Scaffold(
       extendBody: true,
@@ -3649,6 +4094,7 @@ class _DedicatedListsViewState extends State<_DedicatedListsView> {
               swipeMode: NixSwipeMode.actions,
               primaryActions: [
                 NixSwipeAction.share(
+                  showLabel: false,
                   onTriggered: () {
                     NixSnackBar.show(
                       context,
@@ -3657,10 +4103,31 @@ class _DedicatedListsViewState extends State<_DedicatedListsView> {
                   },
                 ),
                 NixSwipeAction.archive(
+                  showLabel: false,
                   onTriggered: () {
                     NixSnackBar.show(
                       context,
                       message: 'Archived "${track['title']}"',
+                    );
+                  },
+                ),
+              ],
+              secondaryActions: [
+                NixSwipeAction.favorite(
+                  showLabel: false,
+                  onTriggered: () {
+                    NixSnackBar.show(
+                      context,
+                      message: 'Favorited "${track['title']}"',
+                    );
+                  },
+                ),
+                NixSwipeAction.edit(
+                  showLabel: false,
+                  onTriggered: () {
+                    NixSnackBar.show(
+                      context,
+                      message: 'Editing "${track['title']}"',
                     );
                   },
                 ),

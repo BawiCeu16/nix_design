@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../theme/nix_theme_data.dart';
 import '../common/nix_pressable.dart';
 
@@ -36,19 +37,21 @@ class NixChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final nixTheme = NixThemeData.of(context);
+    final nixOverride = NixThemeData.maybeOverrideOf(context, theme);
     final colors = theme.colorScheme;
 
-    final defaultBg = nixTheme.surfaceContainer ?? colors.surfaceContainerHighest.withValues(alpha: 0.5);
-    final defaultSelectedBg = nixTheme.primary ?? colors.primary;
+    final defaultBg =
+        nixOverride?.surfaceContainer ??
+        colors.surfaceContainerHighest.withValues(alpha: 0.5);
+    final defaultSelectedBg = nixOverride?.primary ?? colors.primary;
 
     final bg = selected
         ? (selectedColor ?? defaultSelectedBg)
         : (backgroundColor ?? defaultBg);
 
     final fg = selected
-        ? (textColor ?? (nixTheme.onPrimary ?? colors.onPrimary))
-        : (textColor ?? (nixTheme.onSurface ?? colors.onSurface));
+        ? (textColor ?? (nixOverride?.onPrimary ?? colors.onPrimary))
+        : (textColor ?? (nixOverride?.onSurface ?? colors.onSurface));
 
     final effectiveBorder = borderColor != null
         ? BorderSide(color: borderColor!, width: 1.0)
@@ -56,7 +59,7 @@ class NixChip extends StatelessWidget {
 
     final shape = StadiumBorder(side: effectiveBorder);
 
-    Widget content = Row(
+    final content = Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -68,46 +71,57 @@ class NixChip extends StatelessWidget {
           ),
           const SizedBox(width: 6.0),
         ],
-        DefaultTextStyle(
-          style: (theme.textTheme.labelMedium ?? const TextStyle()).copyWith(
-            color: fg,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            fontSize: 13.0,
+        Flexible(
+          child: DefaultTextStyle(
+            style: (theme.textTheme.labelMedium ?? const TextStyle()).copyWith(
+              color: fg,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              fontSize: 13.0,
+            ),
+            child: label,
           ),
-          child: label,
         ),
         if (onDeleted != null) ...[
           const SizedBox(width: 6.0),
-          GestureDetector(
-            onTap: onDeleted,
-            child: IconTheme(
-              data: IconThemeData(
-                color: fg.withValues(alpha: 0.7),
-                size: 16.0,
+          Semantics(
+            button: true,
+            label: 'Remove',
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onDeleted,
+                child: IconTheme(
+                  data: IconThemeData(
+                    color: fg.withValues(alpha: 0.7),
+                    size: 16.0,
+                  ),
+                  child: deleteIcon ?? const Icon(Icons.cancel_rounded),
+                ),
               ),
-              child: deleteIcon ?? const Icon(Icons.cancel_rounded),
             ),
           ),
         ],
       ],
     );
 
-    Widget chip = Material(
+    return Material(
       color: bg,
       elevation: elevation,
       shape: shape,
+      clipBehavior: Clip.antiAlias,
       child: NixPressable(
         onPressed: onPressed,
         shape: shape,
-        child: Container(
+        clip: false,
+        child: SizedBox(
           height: 32.0,
-          padding: padding ?? const EdgeInsets.symmetric(horizontal: 12.0),
-          alignment: Alignment.center,
-          child: content,
+          child: Padding(
+            padding: padding ?? const EdgeInsets.symmetric(horizontal: 12.0),
+            child: Center(widthFactor: 1.0, child: content),
+          ),
         ),
       ),
     );
-
-    return chip;
   }
 }
